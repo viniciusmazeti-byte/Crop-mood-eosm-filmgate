@@ -249,28 +249,31 @@ static int bolex_blanking(int tb, int angle, int factor_x1000)
 #define BOLEX_MODE_60_43    10  /* 60P in 4:3 (fps test: works) */
 #define BOLEX_MODE_48_43    11  /* 976p's readout, 950 rows, at 48 */
 #define BOLEX_MODE_976_24   12  /* 976p steady: 24 fps, 1/48, 16:9 - nothing wanders */
-#define BOLEX_MODES         13
+#define BOLEX_MODE_976_24_96 13 /* the same at 1/96, takes stop by themselves at 30 s */
+#define BOLEX_MODES         14
 #define BOLEX_PATH_INFINITY 1       /* the window's path while recording (mlv_lite) */
 #define BOLEX_PATH_SQUARE   2
 /* + the frame recorded (width : height x 100, the full height of the readout; mlv_lite), and a
  * smaller window (its width, 0 = none) that travels an infinity sign inside the readout */
-struct bolex_mode { const char * name; int readout; int timer_a; int timer_b_idle; int timer_b_min; int fps_min; int fps_max; int angle; int play_fps; int sena; int aspect_x100; int window_x; int test; int path; int bits; int rows; };
+struct bolex_mode { const char * name; int readout; int timer_a; int timer_b_idle; int timer_b_min; int fps_min; int fps_max; int angle; int play_fps; int sena; int aspect_x100; int window_x; int test; int path; int bits; int rows; int max_s; };
 static const struct bolex_mode bolex_modes[BOLEX_MODES] = {
-    { "1620p",     BOLEX_RO_1620, 0x279, 0x838, 0x7E2, 20000, 25000, 133, 24, 0, 133, 0, 0, 0, 14, 0 }, /* 2160x1620; 23.976 idle, 25 the most the LCD shows */
-    { "976p INF",  BOLEX_RO_976,  0x20F, 0x50E, 0x50E, 42000, 46800, 133, 24, 0, 133, 1024, 0, BOLEX_PATH_INFINITY, 14, 0 }, /* 1024x768 travelling an infinity sign */
-    { "2.8K QUAD",  BOLEX_RO_28K,  0x325, 0x676, 0x633, 20000, 25000, 133, 24, 0, 166, 1600, 0, BOLEX_PATH_SQUARE, 16, 0 }, /* 1600x964 travelling a rectangle */
-    { "2.8K 1.66", BOLEX_RO_28K,  0x325, 0x676, 0x633, 20000, 25000, 133, 24, 0, 166, 0, 0, 0, 14, 0 }, /* 2032x1224 of 2880x1226; 23.99 idle, 25 its most */
-    { "2.8K 1.85", BOLEX_RO_28K,  0x325, 0x676, 0x633, 20000, 25000, 133, 24, 0, 185, 0, 0, 0, 14, 0 }, /* 2256x1220 of 2880x1226 */
-    { "976p",      BOLEX_RO_976,  0x20F, 0x50E, 0x50E, 42000, 46800, 133, 24, 0, 133, 0, 0, 0, 14, 0 }, /* 1296x972 of 1736x976 (3x3); 46.8 is its most */
-    { "976p 1.66", BOLEX_RO_976,  0x20F, 0x50E, 0x50E, 42000, 46800, 133, 24, 0, 166, 0, 0, 0, 14, 0 }, /* 1616x974 of 1736x976 */
-    { "SENA",      BOLEX_RO_28K,  0x325, 3308,  0x633,  4000, 12000, 360, 12, 1, 133, 0, 0, 0, 14, 0 }, /* 1632x1224 of 2.8K; 12 idle; 4 / 6 / 8 / 12 */
-    { "2.8K 1.66 16", BOLEX_RO_28K, 0x325, 2646, 2480, 14000, 16000, 133, 24, 0, 166, 0, 0, 0, 16, 0 }, /* 2032x1224 16-bit: ~5 MB a frame, so 14 - 16 fps */
-    { "60P 1.66",  BOLEX_RO_694,  0x207, 0x401, 0x401, 54000, 59970, 320, 15, 0, 166, 0, 0, 0, 14, 0 }, /* 1152x694 of 1736x694 (3x3); 60 is its most */
+    { "1620p",     BOLEX_RO_1620, 0x279, 0x838, 0x7E2, 20000, 25000, 133, 24, 0, 133, 0, 0, 0, 14, 0, 0 }, /* 2160x1620; 23.976 idle, 25 the most the LCD shows */
+    { "976p INF",  BOLEX_RO_976,  0x20F, 0x50E, 0x50E, 42000, 46800, 133, 24, 0, 133, 1024, 0, BOLEX_PATH_INFINITY, 14, 0, 0 }, /* 1024x768 travelling an infinity sign */
+    { "2.8K QUAD",  BOLEX_RO_28K,  0x325, 0x676, 0x633, 20000, 25000, 133, 24, 0, 166, 1600, 0, BOLEX_PATH_SQUARE, 16, 0, 0 }, /* 1600x964 travelling a rectangle */
+    { "2.8K 1.66", BOLEX_RO_28K,  0x325, 0x676, 0x633, 20000, 25000, 133, 24, 0, 166, 0, 0, 0, 14, 0, 0 }, /* 2032x1224 of 2880x1226; 23.99 idle, 25 its most */
+    { "2.8K 1.85", BOLEX_RO_28K,  0x325, 0x676, 0x633, 20000, 25000, 133, 24, 0, 185, 0, 0, 0, 14, 0, 0 }, /* 2256x1220 of 2880x1226 */
+    { "976p",      BOLEX_RO_976,  0x20F, 0x50E, 0x50E, 42000, 46800, 133, 24, 0, 133, 0, 0, 0, 14, 0, 0 }, /* 1296x972 of 1736x976 (3x3); 46.8 is its most */
+    { "976p 1.66", BOLEX_RO_976,  0x20F, 0x50E, 0x50E, 42000, 46800, 133, 24, 0, 166, 0, 0, 0, 14, 0, 0 }, /* 1616x974 of 1736x976 */
+    { "SENA",      BOLEX_RO_28K,  0x325, 3308,  0x633,  4000, 12000, 360, 12, 1, 133, 0, 0, 0, 14, 0, 0 }, /* 1632x1224 of 2.8K; 12 idle; 4 / 6 / 8 / 12 */
+    { "2.8K 1.66 16", BOLEX_RO_28K, 0x325, 2646, 2480, 14000, 16000, 133, 24, 0, 166, 0, 0, 0, 16, 0, 0 }, /* 2032x1224 16-bit: ~5 MB a frame, so 14 - 16 fps */
+    { "60P 1.66",  BOLEX_RO_694,  0x207, 0x401, 0x401, 54000, 59970, 320, 15, 0, 166, 0, 0, 0, 14, 0, 0 }, /* 1152x694 of 1736x694 (3x3); 60 is its most */
     /* rows: the readout cut to that many lines (0 = all), so a shorter frame fits */
-    { "60P 4:3",   BOLEX_RO_694,  0x207, 0x401, 0x401, 54000, 59970, 320, 24, 0, 133, 0, 0, 0, 14, 0 }, /* 912x684 of 1736x694; like 60P (fps test T 60) */
-    { "48P 4:3",   BOLEX_RO_976,  0x207, 0x501, 0x501, 43200, 48000, 133, 24, 0, 133, 0, 0, 0, 14, 950 }, /* 1264x948 of 1736x950; 32 MHz / (0x208 * 0x502) = 48.00 */
+    { "60P 4:3",   BOLEX_RO_694,  0x207, 0x401, 0x401, 54000, 59970, 320, 24, 0, 133, 0, 0, 0, 14, 0, 0 }, /* 912x684 of 1736x694; like 60P (fps test T 60) */
+    { "48P 4:3",   BOLEX_RO_976,  0x207, 0x501, 0x501, 43200, 48000, 133, 24, 0, 133, 0, 0, 0, 14, 950, 0 }, /* 1264x948 of 1736x950; 32 MHz / (0x208 * 0x502) = 48.00 */
     /* steady (fps_min = fps_max, not the Sena): no wander, no flicker, no drops, a plain .KEL */
-    { "976p 24",   BOLEX_RO_976,  0x20F, 2524,  2524,  24002, 24002, 180, 24, 0, 178, 0, 0, 0, 14, 0 }, /* 1728x972 (16:9) of 1736x976; 32 MHz / (0x210 * 2525) = 24.002, 180 degrees = 1/48 */
+    { "976p 24",   BOLEX_RO_976,  0x20F, 2524,  2524,  24002, 24002, 180, 24, 0, 178, 0, 0, 0, 14, 0, 0 }, /* 1728x972 (16:9) of 1736x976; 32 MHz / (0x210 * 2525) = 24.002, 180 degrees = 1/48 */
+    /* max_s: the take stops by itself after that many seconds of playback (0 = no limit) */
+    { "976p 24 1/96", BOLEX_RO_976, 0x20F, 2524, 2524, 24002, 24002, 90, 24, 0, 178, 0, 0, 0, 14, 0, 30 }, /* as 976p 24, 90 degrees = 1/96; 720 frames */
 };
 
 /* a mode that keeps one speed and one shutter: no flicker, no dropped frames, no intermittency */
@@ -317,8 +320,10 @@ static const int sena_fps[] = { 4, 6, 8, 12 };
  * readout nothing worked in the fps test - most likely the boot deadlock fixed in
  * eosm_lv_guard_step, which left Canon's plain x5 view until a take or the gallery.)
  * The others stay in bolex_modes, out of the cycle. */
-static const int bolex_cycle[] = { BOLEX_MODE_976_24, BOLEX_MODE_60_43, BOLEX_MODE_48_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
-static int bolex_mode = BOLEX_MODE_976_24;
+/* Bolex 6: first 976p 24 1/96 (camera request: "the first mode when I turn the camera on: 24 fps
+ * with the 1/96 shutter, and it records only 30 seconds") */
+static const int bolex_cycle[] = { BOLEX_MODE_976_24_96, BOLEX_MODE_976_24, BOLEX_MODE_60_43, BOLEX_MODE_48_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
+static int bolex_mode = BOLEX_MODE_976_24_96;
 
 /* the mode after m on INFO twice (bolex_cycle) */
 static int bolex_next_mode(int m)
@@ -7177,7 +7182,9 @@ static void slim_cover_hold_and_release(int hold_ms)
  * only 60P 4:3 (912x684 at 54-60, 60P's open wandering shutter), 48P 4:3 (976p's readout cut
  * to 950 rows at 60P's line time: 1264x948 at 43-48, 133 degrees), 2.8K 1.66 and SENA.
  * Bolex 5: first 976p 24 - 976p's readout and line time at a fixed 24.002 fps, 180 degrees (1/48),
- * 1728x972 16:9, no flicker, no drops, a plain .KEL; and the boot fix in eosm_lv_guard_step.)
+ * 1728x972 16:9, no flicker, no drops, a plain .KEL; and the boot fix in eosm_lv_guard_step.
+ * Bolex 6: first 976p 24 1/96 - the same at 90 degrees, and its takes stop by themselves after 720
+ * frames (30 s at 24); then 976p 24, 60P 4:3, 48P 4:3, 2.8K 1.66, SENA.)
  *
  *   4:3  dannephoto's 976p: crop_rec 3x3 "High FPS" 16:9 readout, 1736x976, Canon's x5 state
  *        (3 columns binned, 1 line of 3).  The settings of the user's crop mood setup that gave
@@ -7428,6 +7435,15 @@ int bolex_no_drops()
 int bolex_steady()
 {
     return bolex_fmt && bolex_steady_mode(bolex_mode);
+}
+
+/* used by mlv_lite: frames after which the take stops by itself (976p 24 1/96: 30 s at 24 = 720),
+ * 0 = no limit */
+int bolex_max_frames()
+{
+    if (!bolex_fmt || !bolex_modes[bolex_mode].max_s)
+        return 0;
+    return bolex_modes[bolex_mode].max_s * bolex_modes[bolex_mode].play_fps;
 }
 
 /* used by mlv_lite: the mode records 16-bit uncompressed */

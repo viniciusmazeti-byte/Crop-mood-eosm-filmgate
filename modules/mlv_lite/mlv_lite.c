@@ -596,6 +596,8 @@ static int bolex_test_log_n = 0;
 /* frames filmed in the take after its first second (kept or not), and when the first and the
  * last of them came: the real speed, written in the .KEL */
 static int bolex_filmed = 0, bolex_film_t0 = 0, bolex_film_t1 = 0;
+/* a take that stops by itself (976p 24 1/96: crop_rec bolex_max_frames): its limit, frames kept */
+static int bolex_take_max = 0, bolex_take_kept = 0;
 
 /* the real speed the take was filmed at, fps x 100 (bolex_filmed: process_frame) */
 static int bolex_film_fps_x100(void)
@@ -4078,6 +4080,14 @@ void process_frame(int next_fullsize_buffer_pos)
             /* (the recording thread will wait until it's done) */
             writing_queue[writing_queue_tail] = capture_slot;
             INC_MOD(writing_queue_tail, COUNT(writing_queue));
+
+            /* Bolex 976p 24 1/96: the take ends by itself with its last frame (30 s at 24 fps) -
+             * as if REC were pressed: the frames queued so far are still written */
+            if (bolex_take_max && ++bolex_take_kept >= bolex_take_max)
+            {
+                raw_recording_state = RAW_FINISHING;
+                NotifyBox(3000, "30 s - take ended");
+            }
         }
     }
     else
@@ -4614,6 +4624,8 @@ void raw_video_rec_task(uint32_t thread)
         bolex_take_test = bolex_test();
         bolex_test_log_n = 0;
         bolex_filmed = bolex_film_t0 = bolex_film_t1 = 0;
+        bolex_take_max = bolex_max_frames();
+        bolex_take_kept = 0;
         sena_drop_seed = bolex_int_seed ^ 0x5E7Au;
         sena_drop_left = 0;
         buffer_full = 0;
