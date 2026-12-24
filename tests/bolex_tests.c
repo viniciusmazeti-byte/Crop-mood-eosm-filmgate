@@ -192,11 +192,23 @@ int main(void)
         CHECK(bolex_trim_count(times, 100, 1000) == 20, "trim 20 fps %d", bolex_trim_count(times, 100, 1000));
         CHECK(bolex_trim_count(times, 10, 1000) == 10, "short take");
         CHECK(BOLEX_TRIM_MS == 0 && BOLEX_HEAD_MS == 0, "no cuts at the ends");
-        /* INFO twice: 976p 24 1/96 (at power on) -> 976p 24 -> 60P 4:3 -> 48P 4:3 -> 2.8K 1.66 -> SENA */
-        CHECK(bolex_mode == BOLEX_MODE_976_24_96 && COUNT(bolex_cycle) == 6, "start mode / cycle");
-        CHECK(bolex_next_mode(BOLEX_MODE_976_24_96) == BOLEX_MODE_976_24 && bolex_next_mode(BOLEX_MODE_976_24) == BOLEX_MODE_60_43 &&
-              bolex_next_mode(BOLEX_MODE_60_43) == BOLEX_MODE_48_43 && bolex_next_mode(BOLEX_MODE_48_43) == BOLEX_MODE_166 &&
-              bolex_next_mode(BOLEX_MODE_166) == BOLEX_MODE_SENA && bolex_next_mode(BOLEX_MODE_SENA) == BOLEX_MODE_976_24_96, "cycle order");
+        /* INFO twice: 48P 16:9 1/96 (at power on) -> 976p 24 1/96 -> 976p 24 -> 60P 4:3 -> 48P 4:3 -> 2.8K 1.66 -> SENA */
+        CHECK(bolex_mode == BOLEX_MODE_48_169_96 && COUNT(bolex_cycle) == 7, "start mode / cycle");
+        CHECK(bolex_next_mode(BOLEX_MODE_48_169_96) == BOLEX_MODE_976_24_96 && bolex_next_mode(BOLEX_MODE_976_24_96) == BOLEX_MODE_976_24 &&
+              bolex_next_mode(BOLEX_MODE_976_24) == BOLEX_MODE_60_43 && bolex_next_mode(BOLEX_MODE_60_43) == BOLEX_MODE_48_43 &&
+              bolex_next_mode(BOLEX_MODE_48_43) == BOLEX_MODE_166 && bolex_next_mode(BOLEX_MODE_166) == BOLEX_MODE_SENA &&
+              bolex_next_mode(BOLEX_MODE_SENA) == BOLEX_MODE_48_169_96, "cycle order");
+        {
+            const struct bolex_mode * h = &bolex_modes[BOLEX_MODE_48_169_96], * b = &bolex_modes[BOLEX_MODE_48_43];
+            double f = 32e6 / ((h->timer_a + 1.0) * (h->timer_b_idle + 1.0));
+            double exp_s = (h->timer_b_idle + 1.0) * h->angle / 360.0 * (h->timer_a + 1.0) / 32e6;
+            printf("48P 16:9 1/96: %.3f fps, exposure 1/%.2f s, played at %d, stops after %d frames\n", f, 1 / exp_s, h->play_fps, h->max_s * h->play_fps);
+            CHECK(h->readout == b->readout && h->rows == b->rows && h->timer_a == b->timer_a && h->timer_b_min == b->timer_b_min &&
+                  fabs(f - 48) < 0.01 && h->fps_min == h->fps_max && h->timer_b_idle == h->timer_b_min && bolex_timer_b_for(h, h->fps_max) == h->timer_b_idle,
+                  "48P 16:9: 48P's readout, fixed 48");
+            CHECK(h->angle == 180 && fabs(1 / exp_s - 96) < 0.1 && h->aspect_x100 == 178 && h->play_fps == 48 && h->max_s == 30 &&
+                  h->max_s * h->play_fps == 1440 && bolex_steady_mode(BOLEX_MODE_48_169_96) && h->bits == 14, "48P 16:9: 1/96, 16:9, real speed, 30 s, steady");
+        }
         {
             const struct bolex_mode * a = &bolex_modes[BOLEX_MODE_976_24], * q = &bolex_modes[BOLEX_MODE_976_24_96];
             double exp_s = (q->timer_b_idle + 1.0) * q->angle / 360.0 * (q->timer_a + 1.0) / 32e6;
@@ -207,7 +219,7 @@ int main(void)
             CHECK(q->angle == 90 && fabs(1 / exp_s - 96) < 0.1 && q->max_s == 30 && q->max_s * q->play_fps == 720 && !a->max_s, "976p 24 1/96 shutter / 30 s");
             CHECK(bolex_steady_mode(BOLEX_MODE_976_24_96), "976p 24 1/96 is steady");
             for (int m = 0; m < BOLEX_MODES; m++)
-                CHECK(m == BOLEX_MODE_976_24_96 || !bolex_modes[m].max_s, "%s: no time limit", bolex_modes[m].name);
+                CHECK(m == BOLEX_MODE_976_24_96 || m == BOLEX_MODE_48_169_96 || !bolex_modes[m].max_s, "%s: no time limit", bolex_modes[m].name);
         }
         {
             const struct bolex_mode * t = &bolex_modes[BOLEX_MODE_976_24];
@@ -218,7 +230,7 @@ int main(void)
                   t->timer_b_idle == t->timer_b_min && bolex_timer_b_for(t, t->fps_max) == t->timer_b_idle, "976p 24 speed");
             CHECK(t->angle == 180 && fabs(1 / exp_s - 48) < 0.05 && t->aspect_x100 == 178 && t->play_fps == 24 && !t->rows &&
                   !t->sena && !t->window_x && !t->path && t->bits == 14, "976p 24 shutter / format");
-            CHECK(bolex_steady_mode(BOLEX_MODE_976_24) && bolex_steady_mode(BOLEX_MODE_976_24_96) && !bolex_steady_mode(BOLEX_MODE_SENA) && !bolex_steady_mode(BOLEX_MODE_60_43) &&
+            CHECK(bolex_steady_mode(BOLEX_MODE_976_24) && bolex_steady_mode(BOLEX_MODE_976_24_96) && bolex_steady_mode(BOLEX_MODE_48_169_96) && !bolex_steady_mode(BOLEX_MODE_SENA) && !bolex_steady_mode(BOLEX_MODE_60_43) &&
                   !bolex_steady_mode(BOLEX_MODE_48_43) && !bolex_steady_mode(BOLEX_MODE_166), "only the 976p 24 modes are steady");
         }
         {

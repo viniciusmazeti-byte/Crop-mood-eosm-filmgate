@@ -13,6 +13,7 @@ on:
       - bolex4
       - bolex5
       - bolex6
+      - bolex7
   workflow_dispatch:
 
 jobs:

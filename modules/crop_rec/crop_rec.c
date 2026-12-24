@@ -250,7 +250,8 @@ static int bolex_blanking(int tb, int angle, int factor_x1000)
 #define BOLEX_MODE_48_43    11  /* 976p's readout, 950 rows, at 48 */
 #define BOLEX_MODE_976_24   12  /* 976p steady: 24 fps, 1/48, 16:9 - nothing wanders */
 #define BOLEX_MODE_976_24_96 13 /* the same at 1/96, takes stop by themselves at 30 s */
-#define BOLEX_MODES         14
+#define BOLEX_MODE_48_169_96 14 /* 48P 16:9 at 1/96, played at 48 (blended to 24p after Gyroflow), 30 s */
+#define BOLEX_MODES         15
 #define BOLEX_PATH_INFINITY 1       /* the window's path while recording (mlv_lite) */
 #define BOLEX_PATH_SQUARE   2
 /* + the frame recorded (width : height x 100, the full height of the readout; mlv_lite), and a
@@ -274,6 +275,10 @@ static const struct bolex_mode bolex_modes[BOLEX_MODES] = {
     { "976p 24",   BOLEX_RO_976,  0x20F, 2524,  2524,  24002, 24002, 180, 24, 0, 178, 0, 0, 0, 14, 0, 0 }, /* 1728x972 (16:9) of 1736x976; 32 MHz / (0x210 * 2525) = 24.002, 180 degrees = 1/48 */
     /* max_s: the take stops by itself after that many seconds of playback (0 = no limit) */
     { "976p 24 1/96", BOLEX_RO_976, 0x20F, 2524, 2524, 24002, 24002, 90, 24, 0, 178, 0, 0, 0, 14, 0, 30 }, /* as 976p 24, 90 degrees = 1/96; 720 frames */
+    /* 48P's readout (976p's cut to 950 rows, 60P's line time, Timer B 0x501 = 48.00) recorded 16:9,
+     * steady, 180 degrees = 1/96, the file marked 48 fps (real speed); the stabilizer blends each
+     * two stabilized frames into one 24p frame.  30 s = 1440 frames */
+    { "48P 16:9 1/96", BOLEX_RO_976, 0x207, 0x501, 0x501, 48000, 48000, 180, 48, 0, 178, 0, 0, 0, 14, 950, 30 }, /* 1680x945 of 1736x950 */
 };
 
 /* a mode that keeps one speed and one shutter: no flicker, no dropped frames, no intermittency */
@@ -322,8 +327,10 @@ static const int sena_fps[] = { 4, 6, 8, 12 };
  * The others stay in bolex_modes, out of the cycle. */
 /* Bolex 6: first 976p 24 1/96 (camera request: "the first mode when I turn the camera on: 24 fps
  * with the 1/96 shutter, and it records only 30 seconds") */
-static const int bolex_cycle[] = { BOLEX_MODE_976_24_96, BOLEX_MODE_976_24, BOLEX_MODE_60_43, BOLEX_MODE_48_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
-static int bolex_mode = BOLEX_MODE_976_24_96;
+/* Bolex 7: first 48P 16:9 1/96 (camera request: "the 48 fps version that becomes 24 later, the first
+ * option when I turn the camera on, also with the 30 second limit") */
+static const int bolex_cycle[] = { BOLEX_MODE_48_169_96, BOLEX_MODE_976_24_96, BOLEX_MODE_976_24, BOLEX_MODE_60_43, BOLEX_MODE_48_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
+static int bolex_mode = BOLEX_MODE_48_169_96;
 
 /* the mode after m on INFO twice (bolex_cycle) */
 static int bolex_next_mode(int m)
@@ -7184,7 +7191,10 @@ static void slim_cover_hold_and_release(int hold_ms)
  * Bolex 5: first 976p 24 - 976p's readout and line time at a fixed 24.002 fps, 180 degrees (1/48),
  * 1728x972 16:9, no flicker, no drops, a plain .KEL; and the boot fix in eosm_lv_guard_step.
  * Bolex 6: first 976p 24 1/96 - the same at 90 degrees, and its takes stop by themselves after 720
- * frames (30 s at 24); then 976p 24, 60P 4:3, 48P 4:3, 2.8K 1.66, SENA.)
+ * frames (30 s at 24); then 976p 24, 60P 4:3, 48P 4:3, 2.8K 1.66, SENA.
+ * Bolex 7: first 48P 16:9 1/96 - 48P's 950-row readout at 48.00, 180 degrees = 1/96, 1680x945,
+ * steady, the file at 48 fps; 30 s = 1440 frames.  Each two stabilized frames become one 24p frame
+ * in the stabilizer (tools: estabilizar.py).)
  *
  *   4:3  dannephoto's 976p: crop_rec 3x3 "High FPS" 16:9 readout, 1736x976, Canon's x5 state
  *        (3 columns binned, 1 line of 3).  The settings of the user's crop mood setup that gave
@@ -7437,7 +7447,8 @@ int bolex_steady()
     return bolex_fmt && bolex_steady_mode(bolex_mode);
 }
 
-/* used by mlv_lite: frames after which the take stops by itself (976p 24 1/96: 30 s at 24 = 720),
+/* used by mlv_lite: frames after which the take stops by itself (976p 24 1/96: 30 s at 24 = 720;
+ * 48P 16:9 1/96: 30 s at 48 = 1440),
  * 0 = no limit */
 int bolex_max_frames()
 {

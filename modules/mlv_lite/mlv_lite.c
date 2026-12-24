@@ -4081,12 +4081,12 @@ void process_frame(int next_fullsize_buffer_pos)
             writing_queue[writing_queue_tail] = capture_slot;
             INC_MOD(writing_queue_tail, COUNT(writing_queue));
 
-            /* Bolex 976p 24 1/96: the take ends by itself with its last frame (30 s at 24 fps) -
+            /* Bolex 976p 24 1/96, 48P 16:9 1/96: the take ends by itself with its last frame (30 s) -
              * as if REC were pressed: the frames queued so far are still written */
             if (bolex_take_max && ++bolex_take_kept >= bolex_take_max)
             {
                 raw_recording_state = RAW_FINISHING;
-                NotifyBox(3000, "30 s - take ended");
+                NotifyBox(3000, "%d s - take ended", bolex_take_max / MAX(1, bolex_play_fps()));
             }
         }
     }
