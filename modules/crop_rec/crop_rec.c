@@ -248,7 +248,8 @@ static int bolex_blanking(int tb, int angle, int factor_x1000)
 #define BOLEX_MODE_694_166  9
 #define BOLEX_MODE_60_43    10  /* 60P in 4:3 (fps test: works) */
 #define BOLEX_MODE_48_43    11  /* 976p's readout, 950 rows, at 48 */
-#define BOLEX_MODES         12
+#define BOLEX_MODE_976_24   12  /* 976p steady: 24 fps, 1/48, 16:9 - nothing wanders */
+#define BOLEX_MODES         13
 #define BOLEX_PATH_INFINITY 1       /* the window's path while recording (mlv_lite) */
 #define BOLEX_PATH_SQUARE   2
 /* + the frame recorded (width : height x 100, the full height of the readout; mlv_lite), and a
@@ -268,7 +269,15 @@ static const struct bolex_mode bolex_modes[BOLEX_MODES] = {
     /* rows: the readout cut to that many lines (0 = all), so a shorter frame fits */
     { "60P 4:3",   BOLEX_RO_694,  0x207, 0x401, 0x401, 54000, 59970, 320, 24, 0, 133, 0, 0, 0, 14, 0 }, /* 912x684 of 1736x694; like 60P (fps test T 60) */
     { "48P 4:3",   BOLEX_RO_976,  0x207, 0x501, 0x501, 43200, 48000, 133, 24, 0, 133, 0, 0, 0, 14, 950 }, /* 1264x948 of 1736x950; 32 MHz / (0x208 * 0x502) = 48.00 */
+    /* steady (fps_min = fps_max, not the Sena): no wander, no flicker, no drops, a plain .KEL */
+    { "976p 24",   BOLEX_RO_976,  0x20F, 2524,  2524,  24002, 24002, 180, 24, 0, 178, 0, 0, 0, 14, 0 }, /* 1728x972 (16:9) of 1736x976; 32 MHz / (0x210 * 2525) = 24.002, 180 degrees = 1/48 */
 };
+
+/* a mode that keeps one speed and one shutter: no flicker, no dropped frames, no intermittency */
+static int bolex_steady_mode(int mi)
+{
+    return bolex_modes[mi].fps_min == bolex_modes[mi].fps_max && !bolex_modes[mi].sena;
+}
 
 /* Sensor test (the eighth mode, last; camera test of "make the infinity fluid"): the window the
  * crop cuts can only sit on 8-pixel steps, so try moving the sensor's own readout instead.
@@ -302,12 +311,14 @@ static volatile int bolex_angle_live = 0;   /* degrees, 0 = the mode's angle */
 static const int sena_fps[] = { 4, 6, 8, 12 };
 #define SENA_HOLD_MIN_MS    500
 #define SENA_HOLD_MAX_MS    2000
-/* the modes INFO twice goes through, in order (camera tests: "only 60 fps 4:3, 48 fps 4:3, 2.8K
- * 1.66 and SENA, in that order"); the camera starts in 2.8K 1.66, not in the first: powered on
- * straight into the 3x3 60 readout nothing worked (fps test, round 1), reached with INFO it does.
+/* the modes INFO twice goes through, in order: the camera starts in the first, 976p 24 (camera
+ * request: "the first mode it starts in is the 24 fps 3x3 976p", 16:9, fixed 24 fps and 1/48),
+ * then the four of Bolex 4.  (Bolex 4 started in 2.8K 1.66: powered on straight into a 3x3
+ * readout nothing worked in the fps test - most likely the boot deadlock fixed in
+ * eosm_lv_guard_step, which left Canon's plain x5 view until a take or the gallery.)
  * The others stay in bolex_modes, out of the cycle. */
-static const int bolex_cycle[] = { BOLEX_MODE_60_43, BOLEX_MODE_48_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
-static int bolex_mode = BOLEX_MODE_166;
+static const int bolex_cycle[] = { BOLEX_MODE_976_24, BOLEX_MODE_60_43, BOLEX_MODE_48_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
+static int bolex_mode = BOLEX_MODE_976_24;
 
 /* the mode after m on INFO twice (bolex_cycle) */
 static int bolex_next_mode(int m)
@@ -6766,6 +6777,25 @@ static int eosm_lv_guard_step(int menu_shown, int mlv_busy)
                 eosm_lv_guard_quiet_since = 0;
                 return 1;
             }
+
+            /* Already at x5 but our hooks not in (camera: "after power on it only really turns
+             * into Magic Lantern once I film something or open the gallery"): Canon set its view
+             * up at power on before this module was loaded, so neither PROP_LV_ACTION nor
+             * PROP_LV_DISPSIZE reached update_patch, and pipeline_ready (which needs
+             * patch_active) kept this state waiting - and bolex_step, which waits for the guard -
+             * until the next Live View change (a take, the gallery).  Install them now and
+             * rebuild x5, so Canon sets the view up again through them. */
+            if (!patch_active && is_movie_mode())
+            {
+                update_patch();
+                eosm_lv_guard_set_zoom(1);
+                eosm_lv_guard_state = EOSM_LV_GUARD_APPLY_X1;
+                eosm_lv_guard_started = now;
+                eosm_lv_guard_stable_frames = 0;
+                eosm_lv_guard_quiet_since = 0;
+                return 1;
+            }
+
             if (!eosm_lv_guard_pipeline_ready())
                 return 1;
 
@@ -7145,7 +7175,9 @@ static void slim_cover_hold_and_release(int hold_ms)
  * motion 3.6-4x), its flicker 1.6 times the others', and its Timer A written at once.
  * Then the fps test (branch fpsteste): above 66 fps nothing records on this camera.  Bolex 4:
  * only 60P 4:3 (912x684 at 54-60, 60P's open wandering shutter), 48P 4:3 (976p's readout cut
- * to 950 rows at 60P's line time: 1264x948 at 43-48, 133 degrees), 2.8K 1.66 and SENA.)
+ * to 950 rows at 60P's line time: 1264x948 at 43-48, 133 degrees), 2.8K 1.66 and SENA.
+ * Bolex 5: first 976p 24 - 976p's readout and line time at a fixed 24.002 fps, 180 degrees (1/48),
+ * 1728x972 16:9, no flicker, no drops, a plain .KEL; and the boot fix in eosm_lv_guard_step.)
  *
  *   4:3  dannephoto's 976p: crop_rec 3x3 "High FPS" 16:9 readout, 1736x976, Canon's x5 state
  *        (3 columns binned, 1 line of 3).  The settings of the user's crop mood setup that gave
@@ -7316,7 +7348,7 @@ static unsigned int bolex_vsync_cbr(unsigned int unused)
     if (!bolex_fmt)
         return 0;
     int now = get_ms_clock();
-    if (RECORDING && !bolex_modes[bolex_mode].sena && !bolex_modes[bolex_mode].test)
+    if (RECORDING && !bolex_modes[bolex_mode].sena && !bolex_modes[bolex_mode].test && !bolex_steady_mode(bolex_mode))
     {
         if (!on)
         {
@@ -7389,7 +7421,13 @@ int bolex_infinity()
 /* used by mlv_lite: no frames dropped in this mode (60P: for the camera in the hand) */
 int bolex_no_drops()
 {
-    return bolex_fmt && bolex_modes[bolex_mode].readout == BOLEX_RO_694;
+    return bolex_fmt && (bolex_modes[bolex_mode].readout == BOLEX_RO_694 || bolex_steady_mode(bolex_mode));
+}
+
+/* used by mlv_lite: a steady mode (976p 24) - its .KEL without intermittency */
+int bolex_steady()
+{
+    return bolex_fmt && bolex_steady_mode(bolex_mode);
 }
 
 /* used by mlv_lite: the mode records 16-bit uncompressed */

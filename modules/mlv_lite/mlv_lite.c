@@ -641,6 +641,12 @@ static void bolex_write_intermittency(const char * mlv_name, uint32_t seed, int 
             len = 0;
         }
         bolex_int_next(seed, i, &v);
+        if (bolex_steady())
+        {
+            /* 976p 24: steady - the camera's white balance, no flicker, no weave */
+            v.kelvin = BOLEX_KELVIN_BASE;
+            v.ev_x1000 = v.dx_x100 = v.dy_x100 = 0;
+        }
         if (sena)
         {
             v.kelvin = sena_kelvin(seed, i);
@@ -1296,6 +1302,8 @@ void update_resolution_params()
         int a = bolex_aspect_x100() ? bolex_aspect_x100() : 133;
         if (a == 133)
             num = 4, den = 3;
+        else if (a == 178)
+            num = 16, den = 9;      /* 976p 24: 16:9, 1728x972 of the 1736x976 readout */
         else
             num = a, den = 100;
         res_x = MIN(max_res_y * num / den, max_res_x) & ~15;    /* too wide: the readout's width */

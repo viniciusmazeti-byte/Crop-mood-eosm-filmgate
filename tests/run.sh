@@ -65,6 +65,7 @@ python3 tests/extract.py $CR function slim_film_apply > "$OUT/crop_rec_apply_sni
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_694_166"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_60_43"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_48_43"
+  python3 tests/extract.py $CR line     "#define BOLEX_MODE_976_24"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_INF"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_SQUARE"
   python3 tests/extract.py $CR line     "#define BOLEX_PATH_INFINITY"
@@ -78,6 +79,7 @@ python3 tests/extract.py $CR function slim_film_apply > "$OUT/crop_rec_apply_sni
   python3 tests/extract.py $CR line     "static const int bolex_cycle[]"
   python3 tests/extract.py $CR line     "static int bolex_mode = "
   python3 tests/extract.py $CR function bolex_next_mode
+  python3 tests/extract.py $CR function bolex_steady_mode
   python3 tests/extract.py $CR line     "#define SENA_HOLD_MIN_MS"
   python3 tests/extract.py $CR line     "#define SENA_HOLD_MAX_MS"
   python3 tests/extract.py $CR line     "#define BOLEX_WANDER_HOLD_MIN_MS"
