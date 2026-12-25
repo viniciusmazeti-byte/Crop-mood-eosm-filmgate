@@ -272,7 +272,7 @@ static const struct bolex_mode bolex_modes[BOLEX_MODES] = {
     { "60P 4:3",   BOLEX_RO_694,  0x207, 0x401, 0x401, 54000, 59970, 320, 24, 0, 133, 0, 0, 0, 14, 0, 0 }, /* 912x684 of 1736x694; like 60P (fps test T 60) */
     { "48P 4:3",   BOLEX_RO_976,  0x207, 0x501, 0x501, 43200, 48000, 133, 24, 0, 133, 0, 0, 0, 14, 950, 0 }, /* 1264x948 of 1736x950; 32 MHz / (0x208 * 0x502) = 48.00 */
     /* steady (fps_min = fps_max, not the Sena): no wander, no flicker, no drops, a plain .KEL */
-    { "976p 24",   BOLEX_RO_976,  0x20F, 2524,  2524,  24002, 24002, 180, 24, 0, 178, 0, 0, 0, 14, 0, 0 }, /* 1728x972 (16:9) of 1736x976; 32 MHz / (0x210 * 2525) = 24.002, 180 degrees = 1/48 */
+    { "976p 24",   BOLEX_RO_976,  0x20F, 2524,  2524,  24002, 24002, 180, 24, 0, 178, 0, 0, 0, 14, 0, 30 }, /* 1728x972 (16:9) of 1736x976; 32 MHz / (0x210 * 2525) = 24.002, 180 degrees = 1/48 */
     /* max_s: the take stops by itself after that many seconds of playback (0 = no limit) */
     { "976p 24 1/96", BOLEX_RO_976, 0x20F, 2524, 2524, 24002, 24002, 90, 24, 0, 178, 0, 0, 0, 14, 0, 30 }, /* as 976p 24, 90 degrees = 1/96; 720 frames */
     /* 48P's readout (976p's cut to 950 rows, 60P's line time, Timer B 0x501 = 48.00) recorded 16:9,
@@ -327,10 +327,10 @@ static const int sena_fps[] = { 4, 6, 8, 12 };
  * The others stay in bolex_modes, out of the cycle. */
 /* Bolex 6: first 976p 24 1/96 (camera request: "the first mode when I turn the camera on: 24 fps
  * with the 1/96 shutter, and it records only 30 seconds") */
-/* Bolex 7: first 48P 16:9 1/96 (camera request: "the 48 fps version that becomes 24 later, the first
- * option when I turn the camera on, also with the 30 second limit") */
-static const int bolex_cycle[] = { BOLEX_MODE_48_169_96, BOLEX_MODE_976_24_96, BOLEX_MODE_976_24, BOLEX_MODE_60_43, BOLEX_MODE_48_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
-static int bolex_mode = BOLEX_MODE_48_169_96;
+/* Bolex 9: first 976p 24 (1/48) again, now also stopping at 30 s (camera test of the 48P 16:9 12-bit:
+ * it records, but blended to 24p it looks dreamy, too smooth - "I preferred 24 fps at 1/48") */
+static const int bolex_cycle[] = { BOLEX_MODE_976_24, BOLEX_MODE_976_24_96, BOLEX_MODE_48_169_96, BOLEX_MODE_60_43, BOLEX_MODE_48_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
+static int bolex_mode = BOLEX_MODE_976_24;
 
 /* the mode after m on INFO twice (bolex_cycle) */
 static int bolex_next_mode(int m)
@@ -7195,7 +7195,8 @@ static void slim_cover_hold_and_release(int hold_ms)
  * Bolex 7: first 48P 16:9 1/96 - 48P's 950-row readout at 48.00, 180 degrees = 1/96, 1680x945,
  * steady, the file at 48 fps; 30 s = 1440 frames.  Each two stabilized frames become one 24p frame
  * in the stabilizer (tools: estabilizar.py).  Camera: at 14-bit it stopped by itself after ~15 s.
- * Bolex 8: the same at 12-bit (crop_rec's analog gain, white 5336), in its place.)
+ * Bolex 8: the same at 12-bit (crop_rec's analog gain, white 5336), in its place.  Camera: it records;
+ * blended to 24p it looks dreamy.  Bolex 9: 976p 24 (1/48) first again, stopping at 30 s too.)
  *
  *   4:3  dannephoto's 976p: crop_rec 3x3 "High FPS" 16:9 readout, 1736x976, Canon's x5 state
  *        (3 columns binned, 1 line of 3).  The settings of the user's crop mood setup that gave
