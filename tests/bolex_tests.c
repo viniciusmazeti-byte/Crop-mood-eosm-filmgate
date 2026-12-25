@@ -207,7 +207,7 @@ int main(void)
                   fabs(f - 48) < 0.01 && h->fps_min == h->fps_max && h->timer_b_idle == h->timer_b_min && bolex_timer_b_for(h, h->fps_max) == h->timer_b_idle,
                   "48P 16:9: 48P's readout, fixed 48");
             CHECK(h->angle == 180 && fabs(1 / exp_s - 96) < 0.1 && h->aspect_x100 == 178 && h->play_fps == 48 && h->max_s == 30 &&
-                  h->max_s * h->play_fps == 1440 && bolex_steady_mode(BOLEX_MODE_48_169_96) && h->bits == 14, "48P 16:9: 1/96, 16:9, real speed, 30 s, steady");
+                  h->max_s * h->play_fps == 1440 && bolex_steady_mode(BOLEX_MODE_48_169_96) && h->bits == 12, "48P 16:9: 1/96, 16:9, real speed, 30 s, steady, 12-bit");
         }
         {
             const struct bolex_mode * a = &bolex_modes[BOLEX_MODE_976_24], * q = &bolex_modes[BOLEX_MODE_976_24_96];

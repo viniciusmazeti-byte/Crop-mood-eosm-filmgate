@@ -250,7 +250,7 @@ static int bolex_blanking(int tb, int angle, int factor_x1000)
 #define BOLEX_MODE_48_43    11  /* 976p's readout, 950 rows, at 48 */
 #define BOLEX_MODE_976_24   12  /* 976p steady: 24 fps, 1/48, 16:9 - nothing wanders */
 #define BOLEX_MODE_976_24_96 13 /* the same at 1/96, takes stop by themselves at 30 s */
-#define BOLEX_MODE_48_169_96 14 /* 48P 16:9 at 1/96, played at 48 (blended to 24p after Gyroflow), 30 s */
+#define BOLEX_MODE_48_169_96 14 /* 48P 16:9 at 1/96, 12-bit, played at 48 (blended to 24p after Gyroflow), 30 s */
 #define BOLEX_MODES         15
 #define BOLEX_PATH_INFINITY 1       /* the window's path while recording (mlv_lite) */
 #define BOLEX_PATH_SQUARE   2
@@ -278,7 +278,7 @@ static const struct bolex_mode bolex_modes[BOLEX_MODES] = {
     /* 48P's readout (976p's cut to 950 rows, 60P's line time, Timer B 0x501 = 48.00) recorded 16:9,
      * steady, 180 degrees = 1/96, the file marked 48 fps (real speed); the stabilizer blends each
      * two stabilized frames into one 24p frame.  30 s = 1440 frames */
-    { "48P 16:9 1/96", BOLEX_RO_976, 0x207, 0x501, 0x501, 48000, 48000, 180, 48, 0, 178, 0, 0, 0, 14, 950, 30 }, /* 1680x945 of 1736x950 */
+    { "48P 16:9 12bit", BOLEX_RO_976, 0x207, 0x501, 0x501, 48000, 48000, 180, 48, 0, 178, 0, 0, 0, 12, 950, 30 }, /* 1680x945 of 1736x950; 12-bit (camera test of the 14-bit one: it stopped by itself after ~15 s - the card) */
 };
 
 /* a mode that keeps one speed and one shutter: no flicker, no dropped frames, no intermittency */
@@ -7194,7 +7194,8 @@ static void slim_cover_hold_and_release(int hold_ms)
  * frames (30 s at 24); then 976p 24, 60P 4:3, 48P 4:3, 2.8K 1.66, SENA.
  * Bolex 7: first 48P 16:9 1/96 - 48P's 950-row readout at 48.00, 180 degrees = 1/96, 1680x945,
  * steady, the file at 48 fps; 30 s = 1440 frames.  Each two stabilized frames become one 24p frame
- * in the stabilizer (tools: estabilizar.py).)
+ * in the stabilizer (tools: estabilizar.py).  Camera: at 14-bit it stopped by itself after ~15 s.
+ * Bolex 8: the same at 12-bit (crop_rec's analog gain, white 5336), in its place.)
  *
  *   4:3  dannephoto's 976p: crop_rec 3x3 "High FPS" 16:9 readout, 1736x976, Canon's x5 state
  *        (3 columns binned, 1 line of 3).  The settings of the user's crop mood setup that gave
@@ -7528,13 +7529,17 @@ static void bolex_fixed_settings(void)
     /* exposure from crop_rec alone, Canon's slowest shutter = the whole frame */
     shutter_range = 1;
 
-    /* 14-bit: the sensor read in full (before: 10-bit through crop_rec's analog gain, lighter
-     * for the card) */
-    if (bit_depth_analog != 0)
+    /* the mode's bit depth: 14 = the sensor read in full; 12 / 10 through crop_rec's analog gain,
+     * lighter for the card (48P 16:9 at 14-bit stopped by itself after ~15 s) */
     {
-        bit_depth_analog = 0;
-        slim_bit_depth_ui = 3;
-        raw_invalidate_lv_calibration();
+        int bits = bolex_modes[bolex_mode].bits;
+        int want = bits == 12 ? 1 : bits == 10 ? 3 : 0;
+        if (bit_depth_analog != want)
+        {
+            bit_depth_analog = want;
+            slim_bit_depth_ui = want == 1 ? 2 : want == 3 ? 0 : 3;
+            raw_invalidate_lv_calibration();
+        }
     }
 
     /* no histogram (tried on: not wanted) */
@@ -7569,7 +7574,13 @@ static void bolex_info_pressed(void)
     if (last && now - last < 500)
     {
         last = 0;
+        int was = bolex_mode;
         bolex_mode = bolex_next_mode(bolex_mode);
+        /* same crop_rec readout, other rows (976p 24 <-> 48P 16:9) or bit depth: the guard would
+         * take the old view (976 rows) for right - Canon sets it up again (bolex_step) */
+        if (bolex_modes[was].readout == bolex_modes[bolex_mode].readout &&
+            (bolex_modes[was].rows != bolex_modes[bolex_mode].rows || bolex_modes[was].bits != bolex_modes[bolex_mode].bits))
+            bolex_test_refresh = 1;
         bolex_timer_b_live = 0;         /* the core leaves the timers alone until the new readout runs */
         bolex_timer_a_live = 0;
         bolex_fixed_settings();
