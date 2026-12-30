@@ -1309,6 +1309,8 @@ void update_resolution_params()
         else
             num = a, den = 100;
         res_x = MIN(max_res_y * num / den, max_res_x) & ~15;    /* too wide: the readout's width */
+        if (bolex_crop_x())
+            res_x = MIN(bolex_crop_x(), max_res_x) & ~15;        /* S16: 2912 of the 3K readout */
         if (bolex_infinity())
             res_x = MIN(bolex_infinity(), max_res_x) & ~15;      /* the travelling window */
     }
@@ -2924,6 +2926,10 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
 
     bolex_raw_settings();
 
+    /* Bolex: the next take's number, read once, a moment after power on */
+    if (bolex_format() && bolex_take_last < 0 && lv && RAW_IS_IDLE && get_ms_clock() > 3000)
+        bolex_take_load();
+
     /* Bolex countdown: start when it ends; cancelled if Live View, the menu or the state change */
     if (bolex_rec_at)
     {
@@ -4177,9 +4183,111 @@ static const char* get_cf_dcim_dir()
     return dcim_dir;
 }
 
+/* Bolex: takes are named 0001.MLV, 0002.MLV ... in the order they are filmed, whatever the
+ * camera's clock says.  The last number used is kept in BOLEX_TAKE_FILE, so the count goes on
+ * after the clips are moved off the card; the clips on the card count too (a take cut short by
+ * a crash or an empty battery never got to write the file).  After 9999 comes 0001. */
+#define BOLEX_TAKE_FILE "ML/SETTINGS/TAKENUM.TXT"
+#define BOLEX_TAKE_MAX  9999
+static volatile int bolex_take_last = -1;   /* the last number used, -1 = not read yet */
+
+/* the number of a clip named NNNN.MLV, 0 for any other name */
+static int bolex_take_from_name(const char * name)
+{
+    int n = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        if (name[i] < '0' || name[i] > '9')
+            return 0;
+        n = n * 10 + name[i] - '0';
+    }
+    if (name[4] != '.' || (name[5] | 32) != 'm' || (name[6] | 32) != 'l' || (name[7] | 32) != 'v' || name[8])
+        return 0;
+    return n;
+}
+
+/* the number after n */
+static int bolex_take_after(int n)
+{
+    return n >= 1 && n < BOLEX_TAKE_MAX ? n + 1 : 1;
+}
+
+/* once per power on: the last number used, from the file and from the clips on the card */
+static void bolex_take_load(void)
+{
+    if (bolex_take_last >= 0)
+        return;
+
+    int last = 0;
+    int size = 0;
+    char * txt = (char *) read_entire_file(BOLEX_TAKE_FILE, &size);
+    if (txt)
+    {
+        for (int i = 0; i < size && i < 4 && txt[i] >= '0' && txt[i] <= '9'; i++)
+            last = last * 10 + txt[i] - '0';
+        free(txt);
+    }
+
+    struct fio_file file;
+    struct fio_dirent * dirent = FIO_FindFirstEx(get_cf_dcim_dir(), &file);
+    if (!IS_ERROR(dirent))
+    {
+        do
+        {
+            if (!(file.mode & ATTR_DIRECTORY))
+                last = MAX(last, bolex_take_from_name(file.name));
+        }
+        while (FIO_FindNextEx(dirent, &file) == 0);
+        FIO_FindClose(dirent);
+    }
+    bolex_take_last = last;
+}
+
+static void bolex_take_save(void)
+{
+    char txt[8];
+    int len = snprintf(txt, sizeof(txt), "%04d\n", bolex_take_last);
+    FILE * f = FIO_CreateFile(BOLEX_TAKE_FILE);
+    if (!f)
+        return;
+    FIO_WriteFile(f, txt, len);
+    FIO_CloseFile(f);
+}
+
+/* the take that got this number was deleted (nothing written): give the number back */
+static void bolex_take_undo(void)
+{
+    if (bolex_format() && bolex_take_last > 0)
+        bolex_take_last--;
+}
+
+/* Bolex info line (crop_rec.c) */
+int mlv_lite_take_number(void)
+{
+    if (!bolex_format() || bolex_take_last < 0)
+        return 0;
+    return RAW_IS_IDLE || RAW_IS_PREPARING ? bolex_take_after(bolex_take_last) : bolex_take_last;
+}
+
 static char* get_next_raw_movie_file_name()
 {
     static char filename[100];
+
+    if (bolex_format() && !use_h264_proxy())
+    {
+        bolex_take_load();
+        int n = bolex_take_last;
+        for (int k = 0; k < BOLEX_TAKE_MAX; k++)
+        {
+            n = bolex_take_after(n);
+            snprintf(filename, sizeof(filename), "%s/%04d.MLV", get_cf_dcim_dir(), n);
+            uint32_t size;
+            if (FIO_GetFileSize(filename, &size) != 0)
+                break;      /* no such file: this number is free */
+        }
+        bolex_take_last = n;
+        return filename;
+    }
 
     struct tm now;
     LoadCalendarFromRTC(&now);
@@ -5273,6 +5381,7 @@ cleanup:
     {
         FIO_RemoveFile(raw_movie_filename);
         raw_movie_filename[0] = 0;
+        bolex_take_undo();
         NotifyBox(2000, "Plano curto: apagado");
     }
 
@@ -5286,6 +5395,7 @@ cleanup:
         {
             FIO_RemoveFile(raw_movie_filename);
             raw_movie_filename[0] = 0;
+            bolex_take_undo();
         }
         else if (f)
         {
@@ -5296,6 +5406,9 @@ cleanup:
     
     if (thread == 0) /* Only do this part of cleanup on main thread */
     {
+        if (bolex_format() && named_clip && bolex_take_last > 0)
+            bolex_take_save();      /* the take is on the card: remember its number */
+
 #ifdef CONFIG_EOSM
         hist_invalidate_r2ev_cache();
         preview_dirty = 0;

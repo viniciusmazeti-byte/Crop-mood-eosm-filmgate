@@ -41,6 +41,8 @@ extern WEAK_FUNC(ret_0) int bolex_bits16();
 extern WEAK_FUNC(ret_0) int bolex_no_drops();
 extern WEAK_FUNC(ret_0) int bolex_steady();
 extern WEAK_FUNC(ret_0) int bolex_max_frames();
+/* Bolex: the width of a still window centred in the readout (0 = as wide as the shape allows) */
+extern WEAK_FUNC(ret_0) int bolex_crop_x();
 /* Bolex sensor test: chosen; the offset added to CMOS[7] now; CMOS register lists Canon wrote */
 extern WEAK_FUNC(ret_0) int bolex_test();
 extern WEAK_FUNC(ret_0) int bolex_test_delta();

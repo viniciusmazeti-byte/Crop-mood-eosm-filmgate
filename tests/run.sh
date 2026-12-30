@@ -55,6 +55,8 @@ python3 tests/extract.py $CR function slim_film_apply > "$OUT/crop_rec_apply_sni
   python3 tests/extract.py $CR line     "#define BOLEX_RO_28K"
   python3 tests/extract.py $CR line     "#define BOLEX_RO_976"
   python3 tests/extract.py $CR line     "#define BOLEX_RO_694"
+  python3 tests/extract.py $CR line     "#define BOLEX_RO_3K"
+  python3 tests/extract.py $CR line     "#define BOLEX_RO_1X3"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_1620"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_166"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_185"
@@ -68,6 +70,8 @@ python3 tests/extract.py $CR function slim_film_apply > "$OUT/crop_rec_apply_sni
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_976_24"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_976_24_96"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_48_169_96"
+  python3 tests/extract.py $CR line     "#define BOLEX_MODE_S16"
+  python3 tests/extract.py $CR line     "#define BOLEX_MODE_1X3_220"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_INF"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_SQUARE"
   python3 tests/extract.py $CR line     "#define BOLEX_PATH_INFINITY"
@@ -123,6 +127,9 @@ python3 tests/extract.py $CR function slim_film_apply > "$OUT/crop_rec_apply_sni
   python3 tests/extract.py modules/mlv_lite/mlv_lite.c line     "#define BOLEX_SQ_SPEED"
   python3 tests/extract.py modules/mlv_lite/mlv_lite.c line     "#define BOLEX_SQ_RADIUS"
   python3 tests/extract.py modules/mlv_lite/mlv_lite.c function bolex_square_pos
+  python3 tests/extract.py modules/mlv_lite/mlv_lite.c line     "#define BOLEX_TAKE_MAX"
+  python3 tests/extract.py modules/mlv_lite/mlv_lite.c function bolex_take_from_name
+  python3 tests/extract.py modules/mlv_lite/mlv_lite.c function bolex_take_after
 } > "$OUT/bolex_mlv_snippets.h"
 
 # 2. structure check: the film table exists once, in src/film-formats.h only

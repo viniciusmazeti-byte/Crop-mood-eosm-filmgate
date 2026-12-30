@@ -12,3 +12,5 @@ extern WEAK_FUNC(ret_0) void mlv_lite_set_small_hacks_more(void);
 extern WEAK_FUNC(ret_0) int mlv_lite_recorded_frames(void);
 /* Bolex info line: milliseconds left before a delayed REC starts (0 = no countdown) */
 extern WEAK_FUNC(ret_0) int mlv_lite_countdown_ms(void);
+/* Bolex info line: the number in the file name of the take being recorded, or of the next one (0 = not known yet) */
+extern WEAK_FUNC(ret_0) int mlv_lite_take_number(void);

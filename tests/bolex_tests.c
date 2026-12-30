@@ -192,12 +192,38 @@ int main(void)
         CHECK(bolex_trim_count(times, 100, 1000) == 20, "trim 20 fps %d", bolex_trim_count(times, 100, 1000));
         CHECK(bolex_trim_count(times, 10, 1000) == 10, "short take");
         CHECK(BOLEX_TRIM_MS == 0 && BOLEX_HEAD_MS == 0, "no cuts at the ends");
-        /* INFO twice: 976p 24 (at power on) -> 976p 24 1/96 -> 48P 16:9 -> 60P 4:3 -> 48P 4:3 -> 2.8K 1.66 -> SENA */
-        CHECK(bolex_mode == BOLEX_MODE_976_24 && COUNT(bolex_cycle) == 7, "start mode / cycle");
-        CHECK(bolex_next_mode(BOLEX_MODE_976_24) == BOLEX_MODE_976_24_96 && bolex_next_mode(BOLEX_MODE_976_24_96) == BOLEX_MODE_48_169_96 &&
-              bolex_next_mode(BOLEX_MODE_48_169_96) == BOLEX_MODE_60_43 && bolex_next_mode(BOLEX_MODE_60_43) == BOLEX_MODE_48_43 &&
-              bolex_next_mode(BOLEX_MODE_48_43) == BOLEX_MODE_166 && bolex_next_mode(BOLEX_MODE_166) == BOLEX_MODE_SENA &&
-              bolex_next_mode(BOLEX_MODE_SENA) == BOLEX_MODE_976_24, "cycle order");
+        /* INFO twice: 976p 24 (at power on) -> S16 -> 1x3 2.20 -> 48P 16:9 -> 60P 4:3 -> 2.8K 1.66 -> SENA */
+        {
+            static const int order[] = { BOLEX_MODE_976_24, BOLEX_MODE_S16, BOLEX_MODE_1X3_220, BOLEX_MODE_48_169_96, BOLEX_MODE_60_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
+            CHECK(bolex_mode == order[0] && COUNT(bolex_cycle) == COUNT(order), "start mode / cycle");
+            for (int k = 0; k < (int) COUNT(order); k++)
+            {
+                CHECK(bolex_next_mode(order[k]) == order[(k + 1) % COUNT(order)], "cycle order at %d", k);
+                CHECK(bolex_modes[order[k]].max_s == (k < 4 ? 30 : 0), "%s: time limit", bolex_modes[order[k]].name);
+            }
+        }
+        /* S16 and 1x3: fixed 24, 1/48, 720 frames; nearly dannephoto's timers, the gap between
+         * frames no shorter than 9/10 of the readout's own; data rate against the 48P 16:9 (12-bit, records) */
+        {
+            static const int mi[] = { BOLEX_MODE_S16, BOLEX_MODE_1X3_220 };
+            static const int raw_v[] = { 0x521 + 0x18, 0x8F9 }, danne_b[] = { 0x60F, 0xA2D }, danne_a[] = { 0x35B, 0x1FF };
+            static const int px[] = { 2912 * 1240, 1664 * 2268 };
+            for (int k = 0; k < 2; k++)
+            {
+                const struct bolex_mode * m = &bolex_modes[mi[k]];
+                double f = 32e6 / ((m->timer_a + 1.0) * (m->timer_b_idle + 1.0));
+                double exp_s = (m->timer_b_idle + 1.0) * m->angle / 360.0 * (m->timer_a + 1.0) / 32e6;
+                int gap = m->timer_b_idle - raw_v[k], gap0 = danne_b[k] - raw_v[k];
+                printf("%s: %.4f fps, 1/%.2f s, %d lines between frames (dannephoto %d), %.1f Mpx/s, %d-bit\n", m->name, f, 1 / exp_s, gap, gap0, px[k] * f / 1e6, m->bits);
+                CHECK(m->timer_a == danne_a[k] && fabs(f - 24) < 0.01 && m->timer_b_idle == m->timer_b_min && gap * 10 >= gap0 * 9, "%s timers", m->name);
+                CHECK(m->angle == 180 && fabs(1 / exp_s - 48) < 0.05 && m->play_fps == 24 && m->max_s * m->play_fps == 720 && bolex_steady_mode(mi[k]) && m->bits == 11, "%s format", m->name);
+            }
+        }
+        /* takes: 0001 .. 9999, then 0001; only NNNN.MLV counts */
+        CHECK(bolex_take_after(0) == 1 && bolex_take_after(1) == 2 && bolex_take_after(9998) == 9999 && bolex_take_after(9999) == 1 && bolex_take_after(-1) == 1, "take numbers");
+        CHECK(bolex_take_from_name("0042.MLV") == 42 && bolex_take_from_name("9999.mlv") == 9999 && !bolex_take_from_name("M25-0754.MLV") &&
+              !bolex_take_from_name("0042.KEL") && !bolex_take_from_name("0042.M00") && !bolex_take_from_name("004.MLV") && !bolex_take_from_name("") &&
+              !bolex_take_from_name("IMG_0042.CR2") && !bolex_take_from_name("0042.MLVX"), "take names");
         CHECK(bolex_modes[BOLEX_MODE_976_24].max_s == 30 && bolex_modes[BOLEX_MODE_976_24].angle == 180, "976p 24: 1/48, 30 s");
         {
             const struct bolex_mode * h = &bolex_modes[BOLEX_MODE_48_169_96], * b = &bolex_modes[BOLEX_MODE_48_43];
@@ -220,7 +246,7 @@ int main(void)
             CHECK(q->angle == 90 && fabs(1 / exp_s - 96) < 0.1 && q->max_s == 30 && q->max_s * q->play_fps == 720, "976p 24 1/96 shutter / 30 s");
             CHECK(bolex_steady_mode(BOLEX_MODE_976_24_96), "976p 24 1/96 is steady");
             for (int m = 0; m < BOLEX_MODES; m++)
-                CHECK(m == BOLEX_MODE_976_24 || m == BOLEX_MODE_976_24_96 || m == BOLEX_MODE_48_169_96 || !bolex_modes[m].max_s, "%s: no time limit", bolex_modes[m].name);
+                CHECK(m == BOLEX_MODE_976_24 || m == BOLEX_MODE_976_24_96 || m == BOLEX_MODE_48_169_96 || m == BOLEX_MODE_S16 || m == BOLEX_MODE_1X3_220 || !bolex_modes[m].max_s, "%s: no time limit", bolex_modes[m].name);
         }
         {
             const struct bolex_mode * t = &bolex_modes[BOLEX_MODE_976_24];
@@ -386,14 +412,17 @@ int main(void)
     for (int mi = 0; mi < BOLEX_MODES; mi++)
     {
         const struct bolex_mode * m = &bolex_modes[mi];
-        int max_y = m->readout == BOLEX_RO_1620 ? 1620 : m->readout == BOLEX_RO_28K ? 1226 : m->readout == BOLEX_RO_694 ? 694 : (m->rows ? m->rows : 976);
-        int max_x = m->readout == BOLEX_RO_1620 ? 2160 : m->readout == BOLEX_RO_28K ? 2880 : 1736;
+        int max_y = m->readout == BOLEX_RO_1620 ? 1620 : m->readout == BOLEX_RO_28K ? 1226 : m->readout == BOLEX_RO_3K ? 1308 : m->readout == BOLEX_RO_1X3 ? 2268 : m->readout == BOLEX_RO_694 ? 694 : (m->rows ? m->rows : 976);
+        int max_x = m->readout == BOLEX_RO_1620 ? 2160 : m->readout == BOLEX_RO_28K ? 2880 : m->readout == BOLEX_RO_3K ? 3072 : m->readout == BOLEX_RO_1X3 ? 1664 : 1736;
         int num = m->aspect_x100 == 133 ? 4 : m->aspect_x100 == 178 ? 16 : m->aspect_x100, den = m->aspect_x100 == 133 ? 3 : m->aspect_x100 == 178 ? 9 : 100;
         int w = MIN(max_y * num / den, max_x) & ~15;
         if (m->window_x)
             w = MIN(m->window_x, max_x) & ~15;
-        int h = calc_res_y(w, max_y, num, den, 1.0f);
-        double ar = (double) w / h;
+        if (m->crop_x)
+            w = MIN(m->crop_x, max_x) & ~15;
+        float squeeze = m->readout == BOLEX_RO_1X3 ? 1 / 3.0f : 1.0f;      /* columns binned 3, every line */
+        int h = calc_res_y(w, max_y, num, den, squeeze);
+        double ar = (double) w / (h * squeeze);
         printf("frame %s: %dx%d, %.3f:1\n", m->name, w, h, ar);
         CHECK(fabs(ar - m->aspect_x100 / 100.0) < 0.012 && h <= max_y && w % 16 == 0, "%s frame %dx%d", m->name, w, h);
     }
