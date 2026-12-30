@@ -21,15 +21,18 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    # ubuntu-22.04 is being retired by GitHub (jobs sat in the queue for over an hour)
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out the repo
         uses: actions/checkout@v6
 
       - name: Install Python 2 (Required for ML build scripts)
         run: |
+          # 24.04 has no python2 package: take it from 22.04 (jammy)
+          echo "deb http://archive.ubuntu.com/ubuntu jammy main universe" | sudo tee /etc/apt/sources.list.d/jammy.list
           sudo apt-get update
-          sudo apt-get install -y python2
+          sudo apt-get install -y python2 lib32z1
 
       - name: Generate placeholder module info (avoids needing Python 2)
         run: |
