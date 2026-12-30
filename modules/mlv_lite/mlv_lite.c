@@ -718,6 +718,10 @@ static int sena_drop_frame(uint32_t * seed, int * left)
 /* Bolex info line (crop_rec.c): milliseconds left before REC starts, 0 = no countdown */
 static void raw_start_stop();   /* below */
 
+/* Bolex: the number of the last take, -1 = not read yet (see BOLEX_TAKE_FILE below) */
+static volatile int bolex_take_last = -1;
+static void bolex_take_load(void);
+
 int mlv_lite_countdown_ms(void)
 {
     return bolex_rec_at ? MAX(1, bolex_rec_at - get_ms_clock()) : 0;
@@ -4189,7 +4193,6 @@ static const char* get_cf_dcim_dir()
  * a crash or an empty battery never got to write the file).  After 9999 comes 0001. */
 #define BOLEX_TAKE_FILE "ML/SETTINGS/TAKENUM.TXT"
 #define BOLEX_TAKE_MAX  9999
-static volatile int bolex_take_last = -1;   /* the last number used, -1 = not read yet */
 
 /* the number of a clip named NNNN.MLV, 0 for any other name */
 static int bolex_take_from_name(const char * name)
