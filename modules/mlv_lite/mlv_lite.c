@@ -5819,7 +5819,15 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
     {
         printf("REC key pressed.\n");
         if (key == MODULE_KEY_PRESS_HALFSHUTTER)
+        {
+            /* half - full - half of one press must not start and stop the take */
+            static int last_press = 0;
+            int now = get_ms_clock();
             shutter_rec_press_taken = 1;
+            if (last_press && now - last_press < SHUTTER_REC_BOUNCE_MS)
+                return 0;
+            last_press = now;
+        }
 
         if (!compress_mq)
         {

@@ -237,7 +237,7 @@ static int bolex_blanking(int tb, int angle, int factor_x1000)
 #define BOLEX_RO_976        2
 #define BOLEX_RO_694        3   /* dannephoto's 3x3 High FPS "2.50:1", 1736x694 at 60 fps */
 #define BOLEX_RO_3K         4   /* dannephoto's 1x1 3K, 3072x1308 */
-#define BOLEX_RO_1X3        5   /* dannephoto's 1x3 2.20:1 Highest, 1664x2268 (3 columns binned, every line) */
+#define BOLEX_RO_1X3        5   /* dannephoto's 1x3 2.39:1 Highest, 1736x2178 (3 columns binned, every line) */
 #define BOLEX_MODE_1620     0
 #define BOLEX_MODE_INF      1
 #define BOLEX_MODE_SQUARE   2
@@ -251,10 +251,10 @@ static int bolex_blanking(int tb, int angle, int factor_x1000)
 #define BOLEX_MODE_60_43    10  /* 60P in 4:3 (fps test: works) */
 #define BOLEX_MODE_48_43    11  /* 976p's readout, 950 rows, at 48 */
 #define BOLEX_MODE_976_24   12  /* 976p steady: 24 fps, 1/48, 16:9 - nothing wanders */
-#define BOLEX_MODE_976_24_96 13 /* the same at 1/96, takes stop by themselves at 30 s */
-#define BOLEX_MODE_48_169_96 14 /* 48P 16:9 at 1/96, 12-bit, played at 48 (blended to 24p after Gyroflow), 30 s */
-#define BOLEX_MODE_S16      15  /* filmgate's Super 16 2.35:1: 2912 wide out of the 3K readout, steady 24, 1/48, 30 s */
-#define BOLEX_MODE_1X3_220  16  /* 1x3 2.20:1: 1664x2268, stretched 3x across when developed, steady 24, 1/48, 30 s */
+#define BOLEX_MODE_976_24_96 13 /* the same at 1/96 */
+#define BOLEX_MODE_48_169_96 14 /* 48P 16:9 at 1/96, 12-bit, played at 48 (blended to 24p after Gyroflow) */
+#define BOLEX_MODE_S16      15  /* filmgate's Super 16 2.35:1: 2912 wide out of the 3K readout, steady 24, 1/48 */
+#define BOLEX_MODE_1X3_220  16  /* 1x3 2.20:1: 1440 wide out of the 1736x2178 readout, stretched 3x across when developed, steady 24, 1/48 */
 #define BOLEX_MODES         17
 #define BOLEX_PATH_INFINITY 1       /* the window's path while recording (mlv_lite) */
 #define BOLEX_PATH_SQUARE   2
@@ -276,18 +276,25 @@ static const struct bolex_mode bolex_modes[BOLEX_MODES] = {
     { "60P 4:3",   BOLEX_RO_694,  0x207, 0x401, 0x401, 54000, 59970, 320, 24, 0, 133, 0, 0, 0, 14, 0, 0, 0 }, /* 912x684 of 1736x694; like 60P (fps test T 60) */
     { "48P 4:3",   BOLEX_RO_976,  0x207, 0x501, 0x501, 43200, 48000, 133, 24, 0, 133, 0, 0, 0, 14, 950, 0, 0 }, /* 1264x948 of 1736x950; 32 MHz / (0x208 * 0x502) = 48.00 */
     /* steady (fps_min = fps_max, not the Sena): no wander, no flicker, no drops, a plain .KEL */
-    { "976p 24",   BOLEX_RO_976,  0x20F, 2524,  2524,  24002, 24002, 180, 24, 0, 178, 0, 0, 0, 14, 0, 30, 0 }, /* 1728x972 (16:9) of 1736x976; 32 MHz / (0x210 * 2525) = 24.002, 180 degrees = 1/48 */
-    /* max_s: the take stops by itself after that many seconds of playback (0 = no limit) */
-    { "976p 24 1/96", BOLEX_RO_976, 0x20F, 2524, 2524, 24002, 24002, 90, 24, 0, 178, 0, 0, 0, 14, 0, 30, 0 }, /* as 976p 24, 90 degrees = 1/96; 720 frames */
+    { "976p 24",   BOLEX_RO_976,  0x20F, 2524,  2524,  24002, 24002, 180, 24, 0, 178, 0, 0, 0, 14, 0, 0, 0 }, /* 1728x972 (16:9) of 1736x976; 32 MHz / (0x210 * 2525) = 24.002, 180 degrees = 1/48 */
+    /* max_s: the take stops by itself after that many seconds of playback (0 = no limit; Bolex 11:
+     * no mode has one any more) */
+    { "976p 24 1/96", BOLEX_RO_976, 0x20F, 2524, 2524, 24002, 24002, 90, 24, 0, 178, 0, 0, 0, 14, 0, 0, 0 }, /* as 976p 24, 90 degrees = 1/96 */
     /* 48P's readout (976p's cut to 950 rows, 60P's line time, Timer B 0x501 = 48.00) recorded 16:9,
      * steady, 180 degrees = 1/96, the file marked 48 fps (real speed); the stabilizer blends each
-     * two stabilized frames into one 24p frame.  30 s = 1440 frames */
-    { "48P 16:9", BOLEX_RO_976, 0x207, 0x501, 0x501, 48000, 48000, 180, 48, 0, 178, 0, 0, 0, 12, 950, 30, 0 }, /* 1680x945 of 1736x950; 12-bit (camera test of the 14-bit one: it stopped by itself after ~15 s - the card) */
+     * two stabilized frames into one 24p frame */
+    { "48P 16:9", BOLEX_RO_976, 0x207, 0x501, 0x501, 48000, 48000, 180, 48, 0, 178, 0, 0, 0, 12, 950, 0, 0 }, /* 1680x945 of 1736x950; 12-bit (camera test of the 14-bit one: it stopped by itself after ~15 s - the card) */
     /* crop_x: a still window this wide, centred in the readout (0 = as wide as the shape allows).
-     * S16 and 1x3 are 87 and 91 million pixels a second, more than the 48P 16:9 (76) that at 14-bit
-     * stopped by itself after ~15 s, so 11-bit (crop_rec's analog gain), to reach the 30 s */
-    { "S16 2.35",  BOLEX_RO_3K,   0x35B, 1549,  1549,  24006, 24006, 180, 24, 0, 235, 0, 0, 0, 11, 0, 30, 2912 }, /* 2912x1240 of 3072x1308 (1x1); 32 MHz / (0x35C * 1550) = 24.006 */
-    { "1x3 2.20",  BOLEX_RO_1X3,  0x1FF, 2603,  2603,  24002, 24002, 180, 24, 0, 220, 0, 0, 0, 11, 0, 30, 0 }, /* 1664x2268, all of it; 32 MHz / (0x200 * 2604) = 24.002 */
+     * S16 is 87 million pixels a second, more than the 48P 16:9 (76) that at 14-bit stopped by
+     * itself after ~15 s, so 11-bit (crop_rec's analog gain).
+     * 1x3, Bolex 11.  Bolex 10 recorded dannephoto's 1664x2268 whole (91 Mpx/s): camera: "it stopped
+     * before 30 s, and the video flickers".  theBilalFakhouri saw flicker in the 1x3 readouts
+     * narrower than the sensor's 1736 columns and none in the full-width one (forum, topic 25781;
+     * with Dual ISO, cause unknown), so now the full-width 1736x2178 readout, and only its centre
+     * 1440x1962 is written: 68 Mpx/s, a quarter less for the card.  Whether that cures the flicker
+     * is for the camera to say. */
+    { "S16 2.35",  BOLEX_RO_3K,   0x35B, 1549,  1549,  24006, 24006, 180, 24, 0, 235, 0, 0, 0, 11, 0, 0, 2912 }, /* 2912x1240 of 3072x1308 (1x1); 32 MHz / (0x35C * 1550) = 24.006 */
+    { "1x3 2.20",  BOLEX_RO_1X3,  0x207, 2563,  2563,  24001, 24001, 180, 24, 0, 220, 0, 0, 0, 11, 0, 0, 1440 }, /* 1440x1962 of 1736x2178; 32 MHz / (0x208 * 2564) = 24.001 */
 };
 
 /* a mode that keeps one speed and one shutter: no flicker, no dropped frames, no intermittency */
@@ -362,6 +369,7 @@ static int bolex_next_mode(int m)
 CONFIG_INT("crop.button_SET",       SET_button, 1);
 static CONFIG_INT("crop.button_H-Shutter", Half_Shutter, 2);
 CONFIG_INT("crop.button_INFO",      INFO_button, 6);  /* 6 = Quick Panel (EOS M default) */
+#define SHUTTER_REC_BOUNCE_MS 800   /* half-presses closer than this are one press (also in crop_rec.h, for mlv_lite) */
 static CONFIG_INT("crop.shutter_rec", Shutter_rec, 0); /* EOS M slim: 0=OFF, 1=half-press starts/stops recording */
 CONFIG_INT("crop.arrows_U_D",       Arrows_U_D, 3); /* ISO */
 CONFIG_INT("crop.more_hacks",       more_hacks, 1);
@@ -2455,10 +2463,6 @@ static inline uint32_t reg_override_1X3(uint32_t reg, uint32_t old_val)
                     RAW_V         = 0x8F9 + reg_height;
                     TimerB        = 0xA2D;
                     TimerA        = 0x1FF;
-
-                    /* Bolex 1x3: its speed (bolex_speed_task) */
-                    if (bolex_fmt && bolex_modes[bolex_mode].readout == BOLEX_RO_1X3 && bolex_timer_b_live)
-                        TimerB    = bolex_timer_b_live;
                     
                     Preview_H     = 1660;
                     Preview_V     = 2268;
@@ -2585,6 +2589,10 @@ static inline uint32_t reg_override_1X3(uint32_t reg, uint32_t old_val)
                     RAW_V         = 0x89f + reg_height;
                     TimerB        = 0xA05;
                     TimerA        = 0x207;
+
+                    /* Bolex 1x3: its speed (bolex_speed_task) */
+                    if (bolex_fmt && bolex_modes[bolex_mode].readout == BOLEX_RO_1X3 && bolex_timer_b_live)
+                        TimerB    = bolex_timer_b_live;
                 }
                 
                 
@@ -7217,7 +7225,9 @@ static void slim_cover_hold_and_release(int hold_ms)
  * blended to 24p it looks dreamy.  Bolex 9: 976p 24 (1/48) first again, stopping at 30 s too.
  * Bolex 10: 976p 24, S16 2.35 (2912x1240 of the 1x1 3K readout), 1x3 2.20 (1664x2268), 48P 16:9,
  * 60P 4:3, 2.8K 1.66, SENA; the first four stop at 30 s.  The remote's drive mode kept on.
- * Files are named 0001.MLV, 0002.MLV ... (mlv_lite), no longer by the camera's clock.)
+ * Files are named 0001.MLV, 0002.MLV ... (mlv_lite), no longer by the camera's clock.
+ * Bolex 11: no mode stops by itself any more; a half-press of the shutter button starts / stops the
+ * take (REC and the remote still do); 1x3 from the full-width 1736x2178 readout, 1440x1962 written.)
  *
  *   4:3  dannephoto's 976p: crop_rec 3x3 "High FPS" 16:9 readout, 1736x976, Canon's x5 state
  *        (3 columns binned, 1 line of 3).  The settings of the user's crop mood setup that gave
@@ -7306,7 +7316,7 @@ static int bolex_mode_active(void)
         case BOLEX_RO_1620: return crop_preset == CROP_PRESET_1X1 && CROP_1620p;
         case BOLEX_RO_28K:  return crop_preset == CROP_PRESET_1X1 && CROP_2_8K;
         case BOLEX_RO_3K:   return crop_preset == CROP_PRESET_1X1 && CROP_3K;
-        case BOLEX_RO_1X3:  return crop_preset == CROP_PRESET_1X3 && AR_2_20_1 && Anam_Highest;
+        case BOLEX_RO_1X3:  return crop_preset == CROP_PRESET_1X3 && AR_2_39_1 && Anam_Highest;
         case BOLEX_RO_976:  return crop_preset == CROP_PRESET_3X3 && High_FPS && AR_16_9;
         case BOLEX_RO_694:  return crop_preset == CROP_PRESET_3X3 && High_FPS && AR_2_39_1 && crop_preset_fps_reduce == 0;
     }
@@ -7478,9 +7488,7 @@ int bolex_steady()
     return bolex_fmt && bolex_steady_mode(bolex_mode);
 }
 
-/* used by mlv_lite: frames after which the take stops by itself (976p 24 1/96: 30 s at 24 = 720;
- * 48P 16:9 1/96: 30 s at 48 = 1440),
- * 0 = no limit */
+/* used by mlv_lite: frames after which the take stops by itself (the mode's max_s), 0 = no limit */
 int bolex_max_frames()
 {
     if (!bolex_fmt || !bolex_modes[bolex_mode].max_s)
@@ -7545,9 +7553,9 @@ static void bolex_fixed_settings(void)
     }
     else if (bolex_modes[bolex_mode].readout == BOLEX_RO_1X3)
     {
-        /* dannephoto's 1x3 2.20:1 Highest, 1664x2268 */
+        /* dannephoto's 1x3 2.39:1 Highest, 1736x2178 */
         crop_preset_1x3_res_menu = 0;   /* Highest */
-        crop_preset_ar_menu = 2;        /* 2.20:1 */
+        crop_preset_ar_menu = 4;        /* 2.39:1 */
         crop_preset_fps_menu = 1;       /* 25 (no 23.976 snapping); the Bolex speed replaces it */
         slim_mode_ui = 1;               /* 1x3 */
         slim_unified_preset = 0;
@@ -7587,12 +7595,13 @@ static void bolex_fixed_settings(void)
     /* no histogram (tried on: not wanted) */
     hist_draw = 0;
 
-    /* buttons: nothing remapped, INFO belongs to the Bolex */
+    /* buttons: nothing remapped, INFO belongs to the Bolex; a half-press of the shutter button
+     * starts and stops the take, like REC (Bolex 11, camera request) */
     INFO_button = 0;
     Arrows_U_D = 0;
     Arrows_L_R = 0;
     Half_Shutter = 0;
-    Shutter_rec = 0;
+    Shutter_rec = 1;
     tapdisp = 0;
 }
 
@@ -8413,10 +8422,23 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
         return 0;
 #endif
 
+    /* Half-Shutter Record: the half-press is a REC key here too.  A second one within
+     * SHUTTER_REC_BOUNCE_MS is the same finger (half - full - half), not a stop: swallow it. */
+    int rec_key = (key == MODULE_KEY_REC);
+    if (is_EOSM && Shutter_rec && key == MODULE_KEY_PRESS_HALFSHUTTER && lv && is_movie_mode() && !gui_menu_shown())
+    {
+        static int last_press = 0;
+        int now = get_ms_clock();
+        if (last_press && now - last_press < SHUTTER_REC_BOUNCE_MS)
+            return 0;
+        last_press = now;
+        rec_key = 1;
+    }
+
     /* Close the touch editor at the REC press itself, before the asynchronous
      * RAW/H.264 recording state flag changes.  gui-common blocks every touch
      * once RECORDING is set, regardless of Global Draw. */
-    if (is_EOSM && key == MODULE_KEY_REC && lvinfo_touch_editor_is_open())
+    if (is_EOSM && rec_key && lvinfo_touch_editor_is_open())
         lvinfo_touch_editor_close();
 
     /* EOS M Live View taps are routed by gui-common.c (Quick Panel, grid,
