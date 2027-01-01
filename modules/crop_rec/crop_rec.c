@@ -258,7 +258,8 @@ static int bolex_blanking(int tb, int angle, int factor_x1000)
 #define BOLEX_MODE_976_24_24 17 /* Bolex 12: 976p 24 at 360 degrees = 1/24 (camera test of the open shutter), 14-bit */
 #define BOLEX_MODE_1X3_239_24 18 /* Bolex 13: the whole 1x3 readout (every line, full width: the most light), 24 fps at 360 degrees = 1/24; first at power on */
 #define BOLEX_MODE_1X3_220  16  /* 1x3 2.20:1: 1440 wide out of the 1736x2178 readout, stretched 3x across when developed, steady 24, 1/48 */
-#define BOLEX_MODES         19
+#define BOLEX_MODE_166_24   19 /* Bolex 15: 2.8K 1.66 steady at 24 fps, 180 degrees = 1/48 (for the stabilizer: a wandering speed cannot match the gyro) */
+#define BOLEX_MODES         20
 #define BOLEX_PATH_INFINITY 1       /* the window's path while recording (mlv_lite) */
 #define BOLEX_PATH_SQUARE   2
 /* + the frame recorded (width : height x 100, the full height of the readout; mlv_lite), and a
@@ -307,6 +308,9 @@ static const struct bolex_mode bolex_modes[BOLEX_MODES] = {
      * that stopped before 30 s on the camera, so 11-bit (analog gain) like the other 1x3; whether the
      * card keeps up, and whether the full-width readout cures the flicker, is for the camera to say. */
     { "1x3 2.39 1/24", BOLEX_RO_1X3, 0x207, 2563, 2563, 24001, 24001, 360, 24, 0, 239, 0, 0, 0, 11, 0, 0, 0 },
+    /* Bolex 15: 2.8K 1.66's readout and frame (2032x1224, 1x1), steady: 32 MHz / (0x326 * 1654) = 24.004,
+     * 180 degrees = 1/48.  For the Nikon 43-86 on the Speed Booster, stabilized with the iPhone's gyro. */
+    { "2.8K 24", BOLEX_RO_28K, 0x325, 1653, 1653, 24004, 24004, 180, 24, 0, 166, 0, 0, 0, 14, 0, 0, 0 },
 };
 
 /* a mode that keeps one speed and one shutter: no flicker, no dropped frames, no intermittency */
@@ -358,7 +362,7 @@ static const int sena_fps[] = { 4, 6, 8, 12 };
 /* Bolex 9: first 976p 24 (1/48) again, now also stopping at 30 s (camera test of the 48P 16:9 12-bit:
  * it records, but blended to 24p it looks dreamy, too smooth - "I preferred 24 fps at 1/48") */
 /* Bolex 10 (camera request, in this order): S16 and 1x3 2.20 in; 976p 24 1/96 and 48P 4:3 out */
-static const int bolex_cycle[] = { BOLEX_MODE_1X3_239_24, BOLEX_MODE_976_24, BOLEX_MODE_976_24_24, BOLEX_MODE_S16, BOLEX_MODE_1X3_220, BOLEX_MODE_48_169_96, BOLEX_MODE_60_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
+static const int bolex_cycle[] = { BOLEX_MODE_1X3_239_24, BOLEX_MODE_976_24, BOLEX_MODE_976_24_24, BOLEX_MODE_S16, BOLEX_MODE_1X3_220, BOLEX_MODE_48_169_96, BOLEX_MODE_60_43, BOLEX_MODE_166, BOLEX_MODE_166_24, BOLEX_MODE_SENA };
 static int bolex_mode = BOLEX_MODE_1X3_239_24;
 
 /* the mode after m on INFO twice (bolex_cycle) */
@@ -8041,8 +8045,8 @@ static struct lvinfo_item bolex_info_items[] = {
  * Drawn over Live View in the FilmGate menu style (Jost, white bar on black, navy header). */
 #define BOLEX_PK_X      40
 #define BOLEX_PK_W      640
-#define BOLEX_PK_HEAD   40
-#define BOLEX_PK_ROW    40
+#define BOLEX_PK_HEAD   36
+#define BOLEX_PK_ROW    36
 #define BOLEX_PK_Y      (240 - (BOLEX_PK_HEAD + BOLEX_PK_ROW * (int) COUNT(bolex_cycle)) / 2)
 
 static const char * bolex_readout_kind(int ro)

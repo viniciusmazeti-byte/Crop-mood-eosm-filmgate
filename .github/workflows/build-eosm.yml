@@ -21,6 +21,7 @@ on:
       - bolex12
       - bolex13
       - bolex14
+      - bolex15
   workflow_dispatch:
 
 jobs:
