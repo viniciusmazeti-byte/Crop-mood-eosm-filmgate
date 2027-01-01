@@ -7784,6 +7784,14 @@ static void bolex_step(void)
         lens_set_kelvin(BOLEX_WB);
 }
 
+/* The line must fit the 720 px bar: a text wider than that is not drawn at all (Bolex 12 on the
+ * camera: "976p 24 1/24", 60P and 2.8K showed nothing, so no ISO).  24 px for the bar's margins. */
+#define BOLEX_INFO_MAX_W    (720 - 24)
+static int bolex_info_fits(const char *text)
+{
+    return lvinfo_bar_text_width(text) <= BOLEX_INFO_MAX_W;
+}
+
 /* the one line at the bottom of the screen (test builds: the settings, to check them) */
 static LVINFO_UPDATE_FUNC(bolex_info_update)
 {
@@ -7808,6 +7816,7 @@ static LVINFO_UPDATE_FUNC(bolex_info_update)
     int recip = get_current_shutter_reciprocal_x1000();
     int angle = recip > 0 ? (int)((int64_t) 360 * fps / recip) : 0;
     int exp_us = recip > 0 ? (int)(1000000000LL / recip) : 0;
+    int shutter = exp_us > 0 ? (1000000 + exp_us / 2) / exp_us : 0;
 
     /* REC pressed: the countdown before recording starts (mlv_lite), in yellow */
     int countdown = mlv_lite_countdown_ms();
@@ -7850,14 +7859,21 @@ static LVINFO_UPDATE_FUNC(bolex_info_update)
             item->color_fg = COLOR_WHITE;
             return;
         }
+        /* the longest of these that fits the bar; ISO, the mode and the time are in every one */
         snprintf(buffer, 64, "REC %d:%02d  %s%s  %d.%03d FPS%s  1/%d %d" SYM_DEGREE "  ISO %d",
-            secs / 60, secs % 60,
-            num, bolex_modes[bolex_mode].name,
-            fps / 1000, fps % 1000,
-            play,
-            exp_us > 0 ? (1000000 + exp_us / 2) / exp_us : 0,
-            angle,
-            lens_info.iso);
+            secs / 60, secs % 60, num, bolex_modes[bolex_mode].name,
+            fps / 1000, fps % 1000, play, shutter, angle, lens_info.iso);
+        if (!bolex_info_fits(buffer))
+            snprintf(buffer, 64, "REC %d:%02d  %s  %d.%02d FPS%s  1/%d  ISO %d",
+                secs / 60, secs % 60, bolex_modes[bolex_mode].name,
+                fps / 1000, (fps % 1000) / 10, play, shutter, lens_info.iso);
+        if (!bolex_info_fits(buffer))
+            snprintf(buffer, 64, "REC %d:%02d  %s  %d.%02d%s  1/%d  ISO %d",
+                secs / 60, secs % 60, bolex_modes[bolex_mode].name,
+                fps / 1000, (fps % 1000) / 10, play, shutter, lens_info.iso);
+        if (!bolex_info_fits(buffer))
+            snprintf(buffer, 64, "REC %d:%02d  %s  ISO %d",
+                secs / 60, secs % 60, bolex_modes[bolex_mode].name, lens_info.iso);
         item->color_bg = COLOR_RED;
         item->color_fg = COLOR_WHITE;
         return;
@@ -7884,14 +7900,19 @@ static LVINFO_UPDATE_FUNC(bolex_info_update)
         return;
     }
 
+    /* the longest of these that fits the bar; the mode and ISO are in every one */
     snprintf(buffer, 64, "%s%s  %d.%03d FPS%s  1/%d %d" SYM_DEGREE "  ISO %d  %d-BIT",
-        num, bolex_modes[bolex_mode].name,
-        fps / 1000, fps % 1000,
-        play,
-        exp_us > 0 ? (1000000 + exp_us / 2) / exp_us : 0,
-        angle,
-        lens_info.iso,
-        bolex_modes[bolex_mode].bits);
+        num, bolex_modes[bolex_mode].name, fps / 1000, fps % 1000, play, shutter, angle,
+        lens_info.iso, bolex_modes[bolex_mode].bits);
+    if (!bolex_info_fits(buffer))
+        snprintf(buffer, 64, "%s  %d.%02d FPS%s  1/%d  ISO %d  %d-BIT",
+            bolex_modes[bolex_mode].name, fps / 1000, (fps % 1000) / 10, play, shutter,
+            lens_info.iso, bolex_modes[bolex_mode].bits);
+    if (!bolex_info_fits(buffer))
+        snprintf(buffer, 64, "%s  %d.%02d%s  1/%d  ISO %d",
+            bolex_modes[bolex_mode].name, fps / 1000, (fps % 1000) / 10, play, shutter, lens_info.iso);
+    if (!bolex_info_fits(buffer))
+        snprintf(buffer, 64, "%s  ISO %d", bolex_modes[bolex_mode].name, lens_info.iso);
 }
 
 static struct lvinfo_item bolex_info_items[] = {

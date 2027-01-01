@@ -129,6 +129,9 @@ int lvinfo_touch_is_bar_area(int y);
 void lvinfo_touch_editor_open(enum lvinfo_touch_field field);
 void lvinfo_touch_editor_close(void);
 int lvinfo_touch_editor_is_open(void);
+
+/* width in pixels of a text in the info bars' normal (large) font; the bar is 720 px wide */
+int lvinfo_bar_text_width(const char *text);
 enum lvinfo_touch_field lvinfo_touch_editor_field(void);
 void lvinfo_touch_editor_set_item(int slot, const char *value, int enabled);
 int lvinfo_touch_editor_item_enabled(int slot);

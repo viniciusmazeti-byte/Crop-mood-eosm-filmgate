@@ -727,8 +727,14 @@ void lvinfo_align_and_display(struct lvinfo_item * items[], int count, int bar_x
             int font_should_change = (prev_fnt & FONT_MASK) != (default_font & FONT_MASK);
             if (font_should_change)
             {
-                font_changed++;
                 lvinfo_update_items(&items[i], 1, default_font);
+                /* FilmGate: an item wider than the bar in the large font stays small.  Before, a
+                 * lone long item (the Bolex line) went large, did not fit, was not drawn at all,
+                 * shrank, went large again...: the line vanished in the modes with longer names. */
+                if (items[i]->width > bar_width - MIN_SPACING)
+                    lvinfo_update_items(&items[i], 1, prev_fnt);
+                else
+                    font_changed++;
             }
         }
     }
@@ -768,6 +774,12 @@ void lvinfo_align_and_display(struct lvinfo_item * items[], int count, int bar_x
     int64_t t2 = get_us_clock();
     bmp_printf(FONT_MED, 10, items == top_items ? 100 : 200, "Layout : %d "SYM_MICRO"s \nDrawing: %d "SYM_MICRO"s", (int)(t1-t0), (int)(t2-t1));
     #endif
+}
+
+/* width of a text in the bars' normal font (Jost info if it was loaded, else the stock one) */
+int lvinfo_bar_text_width(const char *text)
+{
+    return bmp_string_width(font_jost_info ? font_jost_info : FONT_MED_LARGE, text);
 }
 
 EXCLUDES(lvinfo_sem)
