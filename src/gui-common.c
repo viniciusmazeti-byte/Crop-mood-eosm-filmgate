@@ -688,6 +688,10 @@ int bolex_picker_key = 0;       /* 1 = SET (choose), -1 = close */
 static volatile int bolex_down_at = 0;      /* clock time of a Down press not released yet */
 static volatile int bolex_down_long = 0;    /* that press already opened the list */
 
+/* the last two button events seen (crop_rec shows them in the top bar: which code the remote,
+ * the trash button and its release send on this camera) */
+int bolex_ev_last = -1, bolex_ev_prev = -1, bolex_ev_ms = 0;
+
 static void bolex_down_tick(void * stamp)
 {
     if (bolex_down_at && bolex_down_at == (int) stamp && !RECORDING && !bolex_picker_open)
@@ -704,6 +708,13 @@ static int handle_bolex_keys(struct event * event)
     if (event->param == BGMT_UNPRESS_INFO)
         bolex_info_unpress_seen = 1;
 #endif
+
+    if (event->param >= 0 && event->param != GMT_OLC_INFO_CHANGED)
+    {
+        bolex_ev_prev = bolex_ev_last;
+        bolex_ev_last = event->param;
+        bolex_ev_ms = get_ms_clock();
+    }
 
     if (!lv || !is_movie_mode() || gui_menu_shown())
         return 1;
@@ -740,13 +751,31 @@ static int handle_bolex_keys(struct event * event)
         }
     }
 
+    /* SET (the Q/SET button): the list of modes (camera: the long press of the trash button did
+     * nothing).  Canon's Quick Control screen is of no use in the Bolex. */
+    if (event->param == BGMT_PRESS_SET && !RECORDING)
+    {
+        bolex_picker_request = 1;
+        return 0;
+    }
+    if (event->param == BGMT_UNPRESS_SET)
+        return 0;
+
     /* Down (the trash button): short press = ISO down on release (as before, a step of
-     * bolex_iso_clicks); held BOLEX_DOWN_LONG_MS = the list of modes */
+     * bolex_iso_clicks); held BOLEX_DOWN_LONG_MS = the list of modes.  A camera that repeats the
+     * press while the button is held (no release in between) counts as held, too. */
     if (event->param == BGMT_PRESS_DOWN && !RECORDING)
     {
-        if (bolex_down_at && !bolex_down_long)
-            bolex_iso_clicks--;             /* the release of the last press never came */
         int now = get_ms_clock();
+        if (bolex_down_at)
+        {
+            if (!bolex_down_long && now - bolex_down_at >= BOLEX_DOWN_LONG_MS)
+            {
+                bolex_down_long = 1;
+                bolex_picker_request = 1;
+            }
+            return 0;
+        }
         bolex_down_at = now ? now : 1;
         bolex_down_long = 0;
         delayed_call(BOLEX_DOWN_LONG_MS, bolex_down_tick, (void *) bolex_down_at);

@@ -7814,6 +7814,9 @@ static int bolex_info_fits(const char *text)
 }
 
 /* the one line at the bottom of the screen (test builds: the settings, to check them) */
+extern int bolex_picker_open, bolex_picker_request, bolex_picker_clicks, bolex_picker_key;
+static int bolex_pk_cursor = 0;     /* the list of modes: the highlighted line */
+
 static LVINFO_UPDATE_FUNC(bolex_info_update)
 {
     LVINFO_BUFFER(64);
@@ -7821,6 +7824,15 @@ static LVINFO_UPDATE_FUNC(bolex_info_update)
     if (!bolex_fmt || !is_movie_mode())
     {
         item->width = 0;
+        return;
+    }
+
+    /* the list of modes is open: the highlighted mode here too (in case the list is covered) */
+    if (bolex_picker_open)
+    {
+        snprintf(buffer, 64, "MODO > %s   (SET escolhe, INFO sai)", bolex_modes[bolex_cycle[bolex_pk_cursor]].name);
+        item->color_bg = COLOR_WHITE;
+        item->color_fg = COLOR_BLACK;
         return;
     }
 
@@ -7951,7 +7963,7 @@ static LVINFO_UPDATE_FUNC(bolex_batt_update)
     item->height = 30;
     item->custom_drawing = 1;
 
-    static int full = 2;
+    static int full = 3;        /* Canon's four levels: 3 .. 0 (the highest value seen counts as full) */
     int v = MAX(battery_level_bars, 0);
     if (v > full)
         full = v;
@@ -7974,6 +7986,31 @@ static LVINFO_UPDATE_FUNC(bolex_batt_update)
     }
 }
 
+/* Bolex 14 (test): the drive mode (the RC-6 needs "self-timer 10 s / remote"), Canon's .MOV,
+ * the battery level as the camera reports it, and the last two button codes - so a press of the
+ * remote or of the trash button shows what the camera sends */
+extern int bolex_ev_last, bolex_ev_prev, bolex_ev_ms;
+
+static LVINFO_UPDATE_FUNC(bolex_diag_update)
+{
+    LVINFO_BUFFER(48);
+    if (!bolex_fmt || !is_movie_mode())
+    {
+        item->width = 0;
+        return;
+    }
+    char drive[12];
+    if (drive_mode == DRIVE_SELFTIMER_REMOTE)
+        snprintf(drive, sizeof(drive), "REMOTO");
+    else
+        snprintf(drive, sizeof(drive), "D%X", drive_mode);
+    char ev[20] = "";
+    if (bolex_ev_last >= 0 && get_ms_clock() - bolex_ev_ms < 8000)
+        snprintf(ev, sizeof(ev), "  EV %X %X", bolex_ev_prev & 0xFFFF, bolex_ev_last & 0xFFFF);
+    snprintf(buffer, 48, "%s%s  BAT%d%s", drive, RECORDING_H264 ? "  MOV" : "", battery_level_bars, ev);
+    item->color_fg = COLOR_GRAY(70);
+}
+
 static struct lvinfo_item bolex_info_items[] = {
     {
         .name = "Bolex",
@@ -7989,14 +8026,19 @@ static struct lvinfo_item bolex_info_items[] = {
         .preferred_position = -128,
         .priority = 10,
     },
+    {
+        .name = "Bolex Diag",
+        .which_bar = LV_TOP_BAR_ONLY,
+        .update = bolex_diag_update,
+        .preferred_position = 0,
+        .priority = 5,
+    },
 };
 
 /* ------------------------------------------------------------------ Bolex 14: the list of modes
  * Down (the trash button) held: every mode of the INFO cycle on one screen, the current one marked.
  * Up / Down or the dial move, SET chooses, INFO or MENU closes (keys: gui-common.c, handle_bolex_keys).
  * Drawn over Live View in the FilmGate menu style (Jost, white bar on black, navy header). */
-extern int bolex_picker_open, bolex_picker_request, bolex_picker_clicks, bolex_picker_key;
-
 #define BOLEX_PK_X      40
 #define BOLEX_PK_W      640
 #define BOLEX_PK_HEAD   40
@@ -8081,7 +8123,8 @@ static void bolex_picker_clear(void)
  * "ML ASSERT ... task_create(compress_task) ... mlv_lite raw_rec_init" at power on) */
 static void bolex_picker_step(void)
 {
-    static int cursor = 0, drawn = -1, last_draw = 0, opened_at = 0;
+    static int drawn = -1, last_draw = 0, opened_at = 0;
+    #define cursor bolex_pk_cursor
     do
     {
         int ok = bolex_fmt && lv && is_movie_mode() && !RECORDING && !gui_menu_shown();
@@ -8133,13 +8176,14 @@ static void bolex_picker_step(void)
         }
 
         /* draw on change, and again now and then (Live View drawing may cover it) */
-        if (cursor != drawn || now - last_draw > 400)
+        if (cursor != drawn || now - last_draw > 150)
         {
             bolex_picker_draw(cursor);
             drawn = cursor;
             last_draw = now;
         }
     } while (0);
+    #undef cursor
 }
 
 /* when closing ML menu, check whether we need to refresh the LiveView */
