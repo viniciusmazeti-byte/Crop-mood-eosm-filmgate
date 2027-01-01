@@ -676,6 +676,27 @@ int bolex_build = 1;
 int bolex_iso_clicks = 0;
 int bolex_lr_clicks = 0;     /* Left / Right presses (not while recording): crop_rec's sensor test */
 
+/* Bolex 14: the list of modes (crop_rec draws it and owns the state).  A long press of Down (the
+ * trash button) asks for it; while it is open the arrows / dial move in it, SET chooses, INFO or
+ * MENU closes it.  crop_rec reads and clears the counters. */
+int bolex_picker_open = 0;      /* set by crop_rec while the list is on screen */
+int bolex_picker_request = 0;   /* 1: open the list */
+int bolex_picker_clicks = 0;    /* moves in the list, + = down */
+int bolex_picker_key = 0;       /* 1 = SET (choose), -1 = close */
+
+#define BOLEX_DOWN_LONG_MS 700
+static volatile int bolex_down_at = 0;      /* clock time of a Down press not released yet */
+static volatile int bolex_down_long = 0;    /* that press already opened the list */
+
+static void bolex_down_tick(void * stamp)
+{
+    if (bolex_down_at && bolex_down_at == (int) stamp && !RECORDING && !bolex_picker_open)
+    {
+        bolex_down_long = 1;
+        bolex_picker_request = 1;
+    }
+}
+
 /* Movie Live View: the touchscreen does nothing (no Quick Panel, editors or touch AF) */
 static int handle_bolex_keys(struct event * event)
 {
@@ -686,6 +707,59 @@ static int handle_bolex_keys(struct event * event)
 
     if (!lv || !is_movie_mode() || gui_menu_shown())
         return 1;
+
+    /* the list of modes is open: the keys are the list's */
+    if (bolex_picker_open)
+    {
+        switch (event->param)
+        {
+            case BGMT_PRESS_UP:
+            case BGMT_WHEEL_LEFT:
+                bolex_picker_clicks--;
+                return 0;
+            case BGMT_PRESS_DOWN:
+            case BGMT_WHEEL_RIGHT:
+                bolex_picker_clicks++;
+                return 0;
+            case BGMT_PRESS_SET:
+                bolex_picker_key = 1;
+                return 0;
+            case BGMT_INFO:
+            case BGMT_MENU:
+                bolex_picker_key = -1;
+                return 0;
+            case BGMT_UNPRESS_UP:
+            case BGMT_UNPRESS_DOWN:
+            case BGMT_UNPRESS_SET:
+            case BGMT_PRESS_LEFT:
+            case BGMT_PRESS_RIGHT:
+            case BGMT_UNPRESS_LEFT:
+            case BGMT_UNPRESS_RIGHT:
+                bolex_down_at = 0;
+                return 0;
+        }
+    }
+
+    /* Down (the trash button): short press = ISO down on release (as before, a step of
+     * bolex_iso_clicks); held BOLEX_DOWN_LONG_MS = the list of modes */
+    if (event->param == BGMT_PRESS_DOWN && !RECORDING)
+    {
+        if (bolex_down_at && !bolex_down_long)
+            bolex_iso_clicks--;             /* the release of the last press never came */
+        int now = get_ms_clock();
+        bolex_down_at = now ? now : 1;
+        bolex_down_long = 0;
+        delayed_call(BOLEX_DOWN_LONG_MS, bolex_down_tick, (void *) bolex_down_at);
+        return 0;
+    }
+    if (event->param == BGMT_UNPRESS_DOWN && bolex_down_at)
+    {
+        if (!bolex_down_long && !RECORDING)
+            bolex_iso_clicks--;
+        bolex_down_at = 0;
+        bolex_down_long = 0;
+        return 0;
+    }
 
     switch (event->param)
     {
@@ -706,9 +780,9 @@ static int handle_bolex_keys(struct event * event)
         /* Up / Down arrows: ISO 100 / 200 / 400 (not while recording).  Swallowed, also the
          * releases: in Canon's x5 view the arrows would move the magnified window. */
         case BGMT_PRESS_UP:
-        case BGMT_PRESS_DOWN:
-            if (!RECORDING)
-                bolex_iso_clicks += (event->param == BGMT_PRESS_UP) ? 1 : -1;
+        case BGMT_PRESS_DOWN:       /* Down here only while recording (above): nothing */
+            if (!RECORDING && event->param == BGMT_PRESS_UP)
+                bolex_iso_clicks++;
             return 0;
         case BGMT_UNPRESS_UP:
         case BGMT_UNPRESS_DOWN:

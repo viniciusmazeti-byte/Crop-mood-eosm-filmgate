@@ -8,6 +8,7 @@
 #include <patch.h>
 #include <bmp.h>
 #include <lvinfo.h>
+#include <slim-font.h>
 #include <cropmarks.h>
 #include <powersave.h>
 #include <raw.h>
@@ -7629,15 +7630,14 @@ static int bolex_canon_mode_ok(void)
 #define BOLEX_WB            4500    /* the white balance of every take (the .KEL's base too) */
 
 /* INFO twice (within half a second): the blue filter on / off */
-static void bolex_info_pressed(void)
+/* switch to mode m (INFO twice, or the list of modes) */
+static void bolex_set_mode(int m)
 {
-    static int last = 0;
-    int now = get_ms_clock();
-    if (last && now - last < 500)
     {
-        last = 0;
         int was = bolex_mode;
-        bolex_mode = bolex_next_mode(bolex_mode);
+        if (m == was)
+            return;
+        bolex_mode = m;
         /* same crop_rec readout, other rows (976p 24 <-> 48P 16:9) or bit depth: the guard would
          * take the old view (976 rows) for right - Canon sets it up again (bolex_step) */
         if (bolex_modes[was].readout == bolex_modes[bolex_mode].readout &&
@@ -7648,6 +7648,17 @@ static void bolex_info_pressed(void)
         bolex_fixed_settings();
         eosm_lv_guard_request();        /* rebuild Live View: crop_rec applies the new readout */
         NotifyBox(2000, "BOLEX %s", bolex_modes[bolex_mode].name);
+    }
+}
+
+static void bolex_info_pressed(void)
+{
+    static int last = 0;
+    int now = get_ms_clock();
+    if (last && now - last < 500)
+    {
+        last = 0;
+        bolex_set_mode(bolex_next_mode(bolex_mode));
         return;
     }
     last = now;
@@ -7922,6 +7933,44 @@ static LVINFO_UPDATE_FUNC(bolex_info_update)
         snprintf(buffer, 64, "%s  ISO %d", bolex_modes[bolex_mode].name, lens_info.iso);
 }
 
+/* Bolex 14: the battery, top bar, left.  The EOS M reports only Canon's levels (no percentage):
+ * battery_level_bars, 0 = almost empty; the highest value seen counts as full. */
+extern int battery_level_bars;
+
+static LVINFO_UPDATE_FUNC(bolex_batt_update)
+{
+    if (!bolex_fmt || !is_movie_mode())
+    {
+        item->width = 0;
+        return;
+    }
+    item->width = 48;
+    item->height = 30;
+    item->custom_drawing = 1;
+
+    static int full = 2;
+    int v = MAX(battery_level_bars, 0);
+    if (v > full)
+        full = v;
+
+    if (can_draw)
+    {
+        int col = v == 0 ? COLOR_RED : v == 1 && full >= 2 ? COLOR_YELLOW : COLOR_WHITE;
+        int x = item->x - item->width / 2 + 4;
+        int y = item->y + 7;
+        int w = 34, h = 18;
+        /* body, the nub on the right, and the charge from the left */
+        bmp_draw_rect(col, x, y, w, h);
+        bmp_draw_rect(col, x + 1, y + 1, w - 2, h - 2);
+        bmp_fill(col, x + w, y + 5, 4, h - 10);
+        int in = w - 6;
+        int fill = in * (v + 1) / (full + 1);
+        bmp_fill(COLOR_BLACK, x + 3, y + 3, in, h - 6);
+        if (fill > 0)
+            bmp_fill(col, x + 3, y + 3, fill, h - 6);
+    }
+}
+
 static struct lvinfo_item bolex_info_items[] = {
     {
         .name = "Bolex",
@@ -7930,7 +7979,164 @@ static struct lvinfo_item bolex_info_items[] = {
         .preferred_position = 0,
         .priority = 10,
     },
+    {
+        .name = "Bolex Battery",
+        .which_bar = LV_TOP_BAR_ONLY,
+        .update = bolex_batt_update,
+        .preferred_position = -128,
+        .priority = 10,
+    },
 };
+
+/* ------------------------------------------------------------------ Bolex 14: the list of modes
+ * Down (the trash button) held: every mode of the INFO cycle on one screen, the current one marked.
+ * Up / Down or the dial move, SET chooses, INFO or MENU closes (keys: gui-common.c, handle_bolex_keys).
+ * Drawn over Live View in the FilmGate menu style (Jost, white bar on black, navy header). */
+extern int bolex_picker_open, bolex_picker_request, bolex_picker_clicks, bolex_picker_key;
+
+#define BOLEX_PK_X      40
+#define BOLEX_PK_W      640
+#define BOLEX_PK_HEAD   40
+#define BOLEX_PK_ROW    40
+#define BOLEX_PK_Y      (240 - (BOLEX_PK_HEAD + BOLEX_PK_ROW * (int) COUNT(bolex_cycle)) / 2)
+
+static const char * bolex_readout_kind(int ro)
+{
+    switch (ro)
+    {
+        case BOLEX_RO_976:
+        case BOLEX_RO_694:  return "3x3";
+        case BOLEX_RO_1X3:  return "1x3";
+        default:            return "1x1";
+    }
+}
+
+/* "24 fps  1/48  3x3  14-bit", "54-60 > 24 fps  1/64  3x3  14-bit" */
+static void bolex_mode_details(int m, char * out, int len)
+{
+    const struct bolex_mode * b = &bolex_modes[m];
+    int fmax = (b->fps_max + 500) / 1000, fmin = (b->fps_min + 500) / 1000;
+    int fps_x1000 = b->fps_max;
+    int shutter = b->angle > 0 ? (int)(((int64_t) fps_x1000 * 360 / b->angle + 500) / 1000) : 0;
+    char fps[24], play[8] = "";
+    if (fmin == fmax)
+        snprintf(fps, sizeof(fps), "%d", fmax);
+    else
+        snprintf(fps, sizeof(fps), "%d-%d", fmin, fmax);
+    if (b->play_fps && b->play_fps != fmax)
+        snprintf(play, sizeof(play), " > %d", b->play_fps);
+    snprintf(out, len, "%s%s fps   1/%d   %s   %d-bit", fps, play, shutter, bolex_readout_kind(b->readout), b->bits);
+}
+
+static void bolex_picker_draw(int cursor)
+{
+    int x = BOLEX_PK_X, y = BOLEX_PK_Y, w = BOLEX_PK_W;
+    uint32_t head = slim_ui_font_spec(COLOR_WHITE, COLOR_PEN_NAVY);
+    uint32_t hint = FONT(FONT_MED, COLOR_WHITE, COLOR_PEN_NAVY);
+    int fh = slim_ui_font_height();
+    int sh = fontspec_font(FONT_MED)->height;
+
+    BMP_LOCK(
+        bmp_fill(COLOR_PEN_NAVY, x, y, w, BOLEX_PK_HEAD);
+        bmp_printf(head, x + 16, y + (BOLEX_PK_HEAD - fh) / 2, "Modos");
+        {
+            const char * h = "SET escolhe   INFO sai";
+            bmp_printf(hint, x + w - 16 - bmp_string_width(FONT_MED, h), y + (BOLEX_PK_HEAD - sh) / 2, "%s", h);
+        }
+        for (int i = 0; i < (int) COUNT(bolex_cycle); i++)
+        {
+            int m = bolex_cycle[i];
+            int ry = y + BOLEX_PK_HEAD + i * BOLEX_PK_ROW;
+            int sel = (i == cursor);
+            int bg = sel ? COLOR_WHITE : COLOR_BLACK;
+            int fg = sel ? COLOR_BLACK : COLOR_WHITE;
+            int dim = sel ? COLOR_BLACK : COLOR_GRAY(70);
+            char det[48];
+            bolex_mode_details(m, det, sizeof(det));
+            bmp_fill(bg, x, ry, w, BOLEX_PK_ROW);
+            /* the mode in use: a dot before its name */
+            if (m == bolex_mode)
+                bmp_fill(sel ? COLOR_BLACK : COLOR_RED, x + 14, ry + BOLEX_PK_ROW / 2 - 4, 8, 8);
+            bmp_printf(slim_ui_font_spec(fg, bg), x + 32, ry + (BOLEX_PK_ROW - fh) / 2, "%s", bolex_modes[m].name);
+            bmp_printf(FONT(FONT_MED, dim, bg), x + w - 16 - bmp_string_width(FONT_MED, det),
+                       ry + (BOLEX_PK_ROW - sh) / 2, "%s", det);
+            if (!sel && i + 1 < (int) COUNT(bolex_cycle) && i + 1 != cursor)
+                bmp_fill(COLOR_GRAY(25), x + 32, ry + BOLEX_PK_ROW - 1, w - 48, 1);
+        }
+    )
+}
+
+static void bolex_picker_clear(void)
+{
+    BMP_LOCK(
+        bmp_fill(COLOR_EMPTY, BOLEX_PK_X, BOLEX_PK_Y, BOLEX_PK_W,
+                 BOLEX_PK_HEAD + BOLEX_PK_ROW * (int) COUNT(bolex_cycle));
+    )
+}
+
+static void bolex_picker_task(void)
+{
+    int cursor = 0, drawn = -1, last_draw = 0, opened_at = 0;
+    while (1)
+    {
+        msleep(40);
+        int ok = bolex_fmt && lv && is_movie_mode() && !RECORDING && !gui_menu_shown();
+
+        if (!bolex_picker_open)
+        {
+            if (bolex_picker_request)
+            {
+                bolex_picker_request = 0;
+#ifdef CONFIG_EOSM
+                if (eosm_lv_guard_busy) ok = 0;
+#endif
+                if (ok)
+                {
+                    cursor = 0;
+                    for (int i = 0; i < (int) COUNT(bolex_cycle); i++)
+                        if (bolex_cycle[i] == bolex_mode)
+                            cursor = i;
+                    bolex_picker_clicks = 0;
+                    bolex_picker_key = 0;
+                    bolex_picker_open = 1;
+                    opened_at = get_ms_clock();
+                    drawn = -1;
+                }
+            }
+            continue;
+        }
+
+        /* open: moves, choice, close */
+        int n = COUNT(bolex_cycle);
+        int c = bolex_picker_clicks;
+        bolex_picker_clicks = 0;
+        if (c)
+        {
+            cursor = ((cursor + c) % n + n) % n;
+            opened_at = get_ms_clock();
+        }
+
+        int key = bolex_picker_key;
+        bolex_picker_key = 0;
+        int now = get_ms_clock();
+        if (key || !ok || now - opened_at > 20000)
+        {
+            bolex_picker_open = 0;
+            bolex_picker_clear();
+            if (key == 1 && ok)
+                bolex_set_mode(bolex_cycle[cursor]);
+            continue;
+        }
+
+        /* draw on change, and again now and then (Live View drawing may cover it) */
+        if (cursor != drawn || now - last_draw > 400)
+        {
+            bolex_picker_draw(cursor);
+            drawn = cursor;
+            last_draw = now;
+        }
+    }
+}
 
 /* when closing ML menu, check whether we need to refresh the LiveView */
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
@@ -9317,6 +9523,7 @@ static unsigned int crop_rec_init()
         bolex_fmt = BOLEX_4_3;
         bolex_fixed_settings();
         task_create("bolex_speed", 0x1e, 0x1000, bolex_speed_task, 0);
+        task_create("bolex_picker", 0x1e, 0x1000, bolex_picker_task, 0);
         fps_override_force(0, BOLEX_FPS_X1000);    /* earlier Bolex builds saved it on */
         lvinfo_add_items(bolex_info_items, COUNT(bolex_info_items));
 

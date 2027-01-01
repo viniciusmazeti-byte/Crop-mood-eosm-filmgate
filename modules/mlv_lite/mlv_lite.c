@@ -717,6 +717,10 @@ static int sena_drop_frame(uint32_t * seed, int * left)
 
 /* Bolex info line (crop_rec.c): milliseconds left before REC starts, 0 = no countdown */
 static void raw_start_stop();   /* below */
+static int shutter_rec_take_press(void);  /* below: Half-Shutter Record, Bolex remote */
+static void raw_rec_key_action(void);
+static volatile int bolex_remote_busy;
+static void bolex_remote_task(void * unused);
 
 /* Bolex: the number of the last take, -1 = not read yet (see BOLEX_TAKE_FILE below) */
 static volatile int bolex_take_last = -1;
@@ -2933,6 +2937,29 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     /* Bolex: the next take's number, read once, a moment after power on */
     if (bolex_format() && bolex_take_last < 0 && lv && RAW_IS_IDLE && get_ms_clock() > 3000)
         bolex_take_load();
+
+    /* Bolex 14: Half-Shutter Record also from the half-shutter state itself, in case the EOS M
+     * does not send the key event here (same clock as the event: one press, one start) */
+    {
+        static int prev_hs = 0;
+        int hs = get_halfshutter_pressed();
+        if (hs && !prev_hs && crop_rec_shutter_record() && raw_video_enabled && lv && is_movie_mode() &&
+            !gui_menu_shown() && !RECORDING_H264 && !bolex_remote_busy &&
+            (liveview_display_idle() || RECORDING_RAW) && shutter_rec_take_press())
+        {
+            printf("Half-shutter (polled): REC\n");
+            raw_rec_key_action();
+        }
+        prev_hs = hs;
+    }
+
+    /* Bolex 14: a Canon .MOV is the infrared remote (see bolex_remote_task) */
+    if (bolex_format() && raw_video_enabled && RECORDING_H264 && !use_h264_proxy() &&
+        lv && is_movie_mode() && !bolex_remote_busy)
+    {
+        bolex_remote_busy = 1;
+        task_create("bolex_remote", 0x1c, 0x1000, bolex_remote_task, 0);
+    }
 
     /* Bolex countdown: start when it ends; cancelled if Live View, the menu or the state change */
     if (bolex_rec_at)
@@ -5780,6 +5807,96 @@ static struct menu_entry raw_video_menu[] =
  * release swallowed (otherwise Canon would see a release without its press, or the reverse). */
 static int shutter_rec_press_taken = 0;
 
+/* Bolex 14: the last half-press taken as REC, by the key event or by the polling below (the EOS M
+ * may not send the event in these views: camera, "the shutter button does nothing").  One clock
+ * for both, so a press seen both ways starts the take once. */
+static int shutter_rec_last = 0;
+
+static int shutter_rec_take_press(void)
+{
+    int now = get_ms_clock();
+    if (shutter_rec_last && now - shutter_rec_last < SHUTTER_REC_BOUNCE_MS)
+        return 0;
+    shutter_rec_last = now;
+    return 1;
+}
+
+/* what the REC key does: start / stop the take (or the Bolex countdown, or pre-recording) */
+static void raw_rec_key_action(void)
+{
+    if (!compress_mq)
+        return;     /* not initialized */
+
+    /* Bolex: REC starts after a countdown; REC again during it cancels it */
+    if (BOLEX_REC_DELAY_MS > 0 && bolex_format() && RAW_IS_IDLE)
+    {
+        bolex_rec_at = bolex_rec_at ? 0 : get_ms_clock() + BOLEX_REC_DELAY_MS;
+        return;
+    }
+
+    switch(raw_recording_state)
+    {
+        case RAW_IDLE:
+        case RAW_RECORDING:
+            raw_start_stop();
+            break;
+
+        case RAW_PRE_RECORDING:
+        {
+            if (rec_trigger) {
+                /* use the external trigger for pre-recording */
+                raw_start_stop();
+            } else {
+                /* use REC key to trigger pre-recording */
+                pre_record_triggered = 1;
+            }
+            break;
+        }
+    }
+}
+
+/* Bolex 14: the infrared remote (RC-6).  In movie mode Canon takes the remote as its own REC key
+ * and starts a .MOV (H.264) - the only way to start one here, REC never reaches Canon.  So a .MOV
+ * in a Bolex build is the remote: stop it, and start (or stop) the RAW take instead.  The .MOV
+ * keeps the second or so it ran. */
+static volatile int bolex_remote_busy = 0;
+
+static void bolex_remote_task(void * unused)
+{
+    int was_recording = !RAW_IS_IDLE;
+    printf("Bolex remote: Canon .MOV started, raw %s\n", was_recording ? "recording" : "idle");
+
+    /* recording RAW: stop it first (raw and H.264 never run together here) */
+    if (was_recording)
+    {
+        raw_start_stop();
+        for (int i = 0; i < 200 && !RAW_IS_IDLE; i++)
+            msleep(50);
+    }
+
+    /* then Canon's movie: movie_end presses Canon's REC (mlv_lite passes it on while H.264 runs) */
+    for (int tries = 0; tries < 3 && RECORDING_H264; tries++)
+    {
+        movie_end();
+        for (int i = 0; i < 40 && RECORDING_H264; i++)
+            msleep(100);
+    }
+
+    /* idle before: start the RAW take, once Canon's Live View is back */
+    if (!was_recording && !RECORDING_H264)
+    {
+        for (int i = 0; i < 60 && !(lv && liveview_display_idle()); i++)
+            msleep(50);
+        msleep(500);
+        if (RAW_IS_IDLE && lv && is_movie_mode() && !gui_menu_shown())
+        {
+            shutter_rec_last = get_ms_clock();
+            raw_rec_key_action();
+        }
+    }
+    bolex_remote_busy = 0;
+}
+
 static REQUIRES(GuiMainTask)
 unsigned int raw_rec_keypress_cbr(unsigned int key)
 {
@@ -5821,46 +5938,12 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
         if (key == MODULE_KEY_PRESS_HALFSHUTTER)
         {
             /* half - full - half of one press must not start and stop the take */
-            static int last_press = 0;
-            int now = get_ms_clock();
             shutter_rec_press_taken = 1;
-            if (last_press && now - last_press < SHUTTER_REC_BOUNCE_MS)
+            if (!shutter_rec_take_press())
                 return 0;
-            last_press = now;
         }
 
-        if (!compress_mq)
-        {
-            /* not initialized; block the event */
-            return 0;
-        }
-
-        /* Bolex: REC starts after a countdown; REC again during it cancels it */
-        if (BOLEX_REC_DELAY_MS > 0 && bolex_format() && RAW_IS_IDLE)
-        {
-            bolex_rec_at = bolex_rec_at ? 0 : get_ms_clock() + BOLEX_REC_DELAY_MS;
-            return 0;
-        }
-
-        switch(raw_recording_state)
-        {
-            case RAW_IDLE:
-            case RAW_RECORDING:
-                raw_start_stop();
-                break;
-            
-            case RAW_PRE_RECORDING:
-            {
-                if (rec_trigger) {
-                    /* use the external trigger for pre-recording */
-                    raw_start_stop();
-                } else {
-                    /* use REC key to trigger pre-recording */
-                    pre_record_triggered = 1;
-                }
-                break;
-            }
-        }
+        raw_rec_key_action();
         return 0;
     }
 
