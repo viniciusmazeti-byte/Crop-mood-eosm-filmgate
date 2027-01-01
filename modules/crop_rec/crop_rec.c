@@ -7340,6 +7340,8 @@ static int bolex_rec_start = 0;
 
 /* the speed while recording (bolex_wander_step), the mode's idle speed otherwise, nothing while
  * a mode switch is under way (0: the core leaves Timer B alone); the core writes it */
+static void bolex_picker_step(void);    /* below: the list of modes */
+
 static void bolex_speed_task(void)
 {
     static struct bolex_wander w, wa;
@@ -7352,6 +7354,7 @@ static void bolex_speed_task(void)
         int now = get_ms_clock();
         int dt = COERCE(now - last, 1, 200);
         last = now;
+        bolex_picker_step();
         if (!bolex_fmt)
             continue;
         if (RECORDING)
@@ -8074,12 +8077,13 @@ static void bolex_picker_clear(void)
     )
 }
 
-static void bolex_picker_task(void)
+/* called every 40 ms from bolex_speed_task: a task of its own was one too many for DryOS (camera:
+ * "ML ASSERT ... task_create(compress_task) ... mlv_lite raw_rec_init" at power on) */
+static void bolex_picker_step(void)
 {
-    int cursor = 0, drawn = -1, last_draw = 0, opened_at = 0;
-    while (1)
+    static int cursor = 0, drawn = -1, last_draw = 0, opened_at = 0;
+    do
     {
-        msleep(40);
         int ok = bolex_fmt && lv && is_movie_mode() && !RECORDING && !gui_menu_shown();
 
         if (!bolex_picker_open)
@@ -8135,7 +8139,7 @@ static void bolex_picker_task(void)
             drawn = cursor;
             last_draw = now;
         }
-    }
+    } while (0);
 }
 
 /* when closing ML menu, check whether we need to refresh the LiveView */
@@ -9523,7 +9527,6 @@ static unsigned int crop_rec_init()
         bolex_fmt = BOLEX_4_3;
         bolex_fixed_settings();
         task_create("bolex_speed", 0x1e, 0x1000, bolex_speed_task, 0);
-        task_create("bolex_picker", 0x1e, 0x1000, bolex_picker_task, 0);
         fps_override_force(0, BOLEX_FPS_X1000);    /* earlier Bolex builds saved it on */
         lvinfo_add_items(bolex_info_items, COUNT(bolex_info_items));
 

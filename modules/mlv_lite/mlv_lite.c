@@ -719,8 +719,8 @@ static int sena_drop_frame(uint32_t * seed, int * left)
 static void raw_start_stop();   /* below */
 static int shutter_rec_take_press(void);  /* below: Half-Shutter Record, Bolex remote */
 static void raw_rec_key_action(void);
-static volatile int bolex_remote_busy;
-static void bolex_remote_task(void * unused);
+static int bolex_remote_state;
+static void bolex_remote_step(void);
 
 /* Bolex: the number of the last take, -1 = not read yet (see BOLEX_TAKE_FILE below) */
 static volatile int bolex_take_last = -1;
@@ -2944,7 +2944,7 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
         static int prev_hs = 0;
         int hs = get_halfshutter_pressed();
         if (hs && !prev_hs && crop_rec_shutter_record() && raw_video_enabled && lv && is_movie_mode() &&
-            !gui_menu_shown() && !RECORDING_H264 && !bolex_remote_busy &&
+            !gui_menu_shown() && !RECORDING_H264 && !bolex_remote_state &&
             (liveview_display_idle() || RECORDING_RAW) && shutter_rec_take_press())
         {
             printf("Half-shutter (polled): REC\n");
@@ -2953,13 +2953,8 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
         prev_hs = hs;
     }
 
-    /* Bolex 14: a Canon .MOV is the infrared remote (see bolex_remote_task) */
-    if (bolex_format() && raw_video_enabled && RECORDING_H264 && !use_h264_proxy() &&
-        lv && is_movie_mode() && !bolex_remote_busy)
-    {
-        bolex_remote_busy = 1;
-        task_create("bolex_remote", 0x1c, 0x1000, bolex_remote_task, 0);
-    }
+    /* Bolex 14: a Canon .MOV is the infrared remote (see bolex_remote_step) */
+    bolex_remote_step();
 
     /* Bolex countdown: start when it ends; cancelled if Live View, the menu or the state change */
     if (bolex_rec_at)
@@ -5858,43 +5853,76 @@ static void raw_rec_key_action(void)
 /* Bolex 14: the infrared remote (RC-6).  In movie mode Canon takes the remote as its own REC key
  * and starts a .MOV (H.264) - the only way to start one here, REC never reaches Canon.  So a .MOV
  * in a Bolex build is the remote: stop it, and start (or stop) the RAW take instead.  The .MOV
- * keeps the second or so it ran. */
-static volatile int bolex_remote_busy = 0;
+ * keeps the second or so it ran.  A state machine in the polling (ShootTask), not a task of its
+ * own: DryOS has no task to spare (bolex14 first try: compress_task could not start). */
+static int bolex_remote_state = 0;      /* 0 idle, 1 RAW stopping, 2 stop Canon, 3 Canon stopping, 4 start RAW */
+static int bolex_remote_was_rec = 0;
+static int bolex_remote_t = 0;
+static int bolex_remote_tries = 0;
 
-static void bolex_remote_task(void * unused)
+static void bolex_remote_step(void)
 {
-    int was_recording = !RAW_IS_IDLE;
-    printf("Bolex remote: Canon .MOV started, raw %s\n", was_recording ? "recording" : "idle");
-
-    /* recording RAW: stop it first (raw and H.264 never run together here) */
-    if (was_recording)
+    int now = get_ms_clock();
+    switch (bolex_remote_state)
     {
-        raw_start_stop();
-        for (int i = 0; i < 200 && !RAW_IS_IDLE; i++)
-            msleep(50);
-    }
+        case 0:
+            if (bolex_format() && raw_video_enabled && RECORDING_H264 && !use_h264_proxy() &&
+                lv && is_movie_mode())
+            {
+                printf("Bolex remote: Canon .MOV started\n");
+                bolex_remote_was_rec = !RAW_IS_IDLE;
+                bolex_remote_tries = 0;
+                bolex_remote_t = now;
+                if (bolex_remote_was_rec)
+                {
+                    raw_start_stop();           /* RAW first: it and H.264 never run together here */
+                    bolex_remote_state = 1;
+                }
+                else
+                    bolex_remote_state = 2;
+            }
+            break;
 
-    /* then Canon's movie: movie_end presses Canon's REC (mlv_lite passes it on while H.264 runs) */
-    for (int tries = 0; tries < 3 && RECORDING_H264; tries++)
-    {
-        movie_end();
-        for (int i = 0; i < 40 && RECORDING_H264; i++)
-            msleep(100);
-    }
+        case 1:
+            if (RAW_IS_IDLE || now - bolex_remote_t > 10000)
+                bolex_remote_state = 2;
+            break;
 
-    /* idle before: start the RAW take, once Canon's Live View is back */
-    if (!was_recording && !RECORDING_H264)
-    {
-        for (int i = 0; i < 60 && !(lv && liveview_display_idle()); i++)
-            msleep(50);
-        msleep(500);
-        if (RAW_IS_IDLE && lv && is_movie_mode() && !gui_menu_shown())
-        {
-            shutter_rec_last = get_ms_clock();
-            raw_rec_key_action();
-        }
+        case 2:
+            if (!RECORDING_H264)
+                bolex_remote_state = 4;
+            else if (now - bolex_remote_t > 800)     /* Canon ignores a stop right at the start */
+            {
+                schedule_movie_end();           /* Canon's REC, pressed by the shoot task */
+                bolex_remote_tries++;
+                bolex_remote_t = now;
+                bolex_remote_state = 3;
+            }
+            break;
+
+        case 3:
+            if (!RECORDING_H264)
+            {
+                bolex_remote_t = now;
+                bolex_remote_state = 4;
+            }
+            else if (now - bolex_remote_t > 4000)
+                bolex_remote_state = bolex_remote_tries < 3 ? 2 : 0;
+            break;
+
+        case 4:
+            /* idle before: the RAW take, once Canon's Live View is back */
+            if (bolex_remote_was_rec || RECORDING_H264 || now - bolex_remote_t > 5000)
+                bolex_remote_state = 0;
+            else if (now - bolex_remote_t > 700 && lv && liveview_display_idle() && RAW_IS_IDLE &&
+                     is_movie_mode() && !gui_menu_shown())
+            {
+                shutter_rec_last = now;
+                raw_rec_key_action();
+                bolex_remote_state = 0;
+            }
+            break;
     }
-    bolex_remote_busy = 0;
 }
 
 static REQUIRES(GuiMainTask)
