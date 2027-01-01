@@ -192,9 +192,18 @@ int main(void)
         CHECK(bolex_trim_count(times, 100, 1000) == 20, "trim 20 fps %d", bolex_trim_count(times, 100, 1000));
         CHECK(bolex_trim_count(times, 10, 1000) == 10, "short take");
         CHECK(BOLEX_TRIM_MS == 0 && BOLEX_HEAD_MS == 0, "no cuts at the ends");
-        /* INFO twice: 976p 24 (at power on) -> S16 -> 1x3 2.20 -> 48P 16:9 -> 60P 4:3 -> 2.8K 1.66 -> SENA */
+        /* INFO twice: 976p 24 (at power on) -> 976p 24 1/24 -> S16 -> 1x3 2.20 -> 48P 16:9 -> 60P 4:3 -> 2.8K 1.66 -> SENA */
         {
-            static const int order[] = { BOLEX_MODE_976_24, BOLEX_MODE_S16, BOLEX_MODE_1X3_220, BOLEX_MODE_48_169_96, BOLEX_MODE_60_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
+            const struct bolex_mode *o = &bolex_modes[BOLEX_MODE_976_24_24], *n = &bolex_modes[BOLEX_MODE_976_24];
+            double exp_s = (o->timer_b_idle + 1.0 - bolex_blanking(o->timer_b_idle + 1, o->angle, 1000)) * (o->timer_a + 1.0) / 32e6;
+            CHECK(o->angle == 360 && o->bits == 14 && o->readout == n->readout && o->timer_a == n->timer_a &&
+                  o->timer_b_idle == n->timer_b_idle && o->fps_min == n->fps_min && o->fps_max == n->fps_max &&
+                  o->aspect_x100 == n->aspect_x100 && o->play_fps == 24 && !o->max_s && bolex_steady_mode(BOLEX_MODE_976_24_24) &&
+                  1 / exp_s > 24.0 && 1 / exp_s < 24.3, "976p 24 1/24: 1/%.2f s", 1 / exp_s);
+            printf("976p 24 1/24: exposure 1/%.2f s (%.1f degrees)\n", 1 / exp_s, 360.0 * exp_s * 24.002);
+        }
+        {
+            static const int order[] = { BOLEX_MODE_976_24, BOLEX_MODE_976_24_24, BOLEX_MODE_S16, BOLEX_MODE_1X3_220, BOLEX_MODE_48_169_96, BOLEX_MODE_60_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
             CHECK(bolex_mode == order[0] && COUNT(bolex_cycle) == COUNT(order), "start mode / cycle");
             for (int k = 0; k < (int) COUNT(order); k++)
             {
