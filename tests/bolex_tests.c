@@ -192,7 +192,16 @@ int main(void)
         CHECK(bolex_trim_count(times, 100, 1000) == 20, "trim 20 fps %d", bolex_trim_count(times, 100, 1000));
         CHECK(bolex_trim_count(times, 10, 1000) == 10, "short take");
         CHECK(BOLEX_TRIM_MS == 0 && BOLEX_HEAD_MS == 0, "no cuts at the ends");
-        /* INFO twice: 976p 24 (at power on) -> 976p 24 1/24 -> S16 -> 1x3 2.20 -> 48P 16:9 -> 60P 4:3 -> 2.8K 1.66 -> SENA */
+        {
+            const struct bolex_mode *x = &bolex_modes[BOLEX_MODE_1X3_239_24], *r = &bolex_modes[BOLEX_MODE_1X3_220];
+            double exp_s = (x->timer_b_idle + 1.0 - bolex_blanking(x->timer_b_idle + 1, x->angle, 1000)) * (x->timer_a + 1.0) / 32e6;
+            double fx = 32e6 / ((x->timer_a + 1.0) * (x->timer_b_idle + 1.0));
+            CHECK(x->readout == BOLEX_RO_1X3 && x->timer_a == r->timer_a && x->timer_b_idle == r->timer_b_idle && !x->crop_x &&
+                  x->angle == 360 && x->bits == 11 && x->play_fps == 24 && !x->max_s && bolex_steady_mode(BOLEX_MODE_1X3_239_24) &&
+                  fabs(fx - 24.0) < 0.01 && 1 / exp_s > 24.0 && 1 / exp_s < 24.3, "1x3 2.39 1/24: %.3f fps 1/%.2f s", fx, 1 / exp_s);
+            printf("1x3 2.39 1/24: %.3f fps, 1/%.2f s, frame %dx%d\n", fx, 1 / exp_s, 1728, 1728 * 3 * 100 / x->aspect_x100);
+        }
+        /* INFO twice: 1x3 2.39 1/24 (at power on) -> 976p 24 -> 976p 24 1/24 -> S16 -> 1x3 2.20 -> 48P 16:9 -> 60P 4:3 -> 2.8K 1.66 -> SENA */
         {
             const struct bolex_mode *o = &bolex_modes[BOLEX_MODE_976_24_24], *n = &bolex_modes[BOLEX_MODE_976_24];
             double exp_s = (o->timer_b_idle + 1.0 - bolex_blanking(o->timer_b_idle + 1, o->angle, 1000)) * (o->timer_a + 1.0) / 32e6;
@@ -203,7 +212,7 @@ int main(void)
             printf("976p 24 1/24: exposure 1/%.2f s (%.1f degrees)\n", 1 / exp_s, 360.0 * exp_s * 24.002);
         }
         {
-            static const int order[] = { BOLEX_MODE_976_24, BOLEX_MODE_976_24_24, BOLEX_MODE_S16, BOLEX_MODE_1X3_220, BOLEX_MODE_48_169_96, BOLEX_MODE_60_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
+            static const int order[] = { BOLEX_MODE_1X3_239_24, BOLEX_MODE_976_24, BOLEX_MODE_976_24_24, BOLEX_MODE_S16, BOLEX_MODE_1X3_220, BOLEX_MODE_48_169_96, BOLEX_MODE_60_43, BOLEX_MODE_166, BOLEX_MODE_SENA };
             CHECK(bolex_mode == order[0] && COUNT(bolex_cycle) == COUNT(order), "start mode / cycle");
             for (int k = 0; k < (int) COUNT(order); k++)
             {

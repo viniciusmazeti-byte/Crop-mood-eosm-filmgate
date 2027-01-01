@@ -73,6 +73,7 @@ python3 tests/extract.py $CR function slim_film_apply > "$OUT/crop_rec_apply_sni
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_S16"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_1X3_220"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_976_24_24"
+  python3 tests/extract.py $CR line     "#define BOLEX_MODE_1X3_239_24"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_INF"
   python3 tests/extract.py $CR line     "#define BOLEX_MODE_SQUARE"
   python3 tests/extract.py $CR line     "#define BOLEX_PATH_INFINITY"
